@@ -77,12 +77,36 @@ class SubsonicCredentialsStore @Inject constructor(
         )
     }
 
-    private fun normalizeBaseUrl(value: String): String {
-        var normalized = value.trim().trimEnd('/')
-        if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) {
-            normalized = "https://$normalized"
+    /**
+     * Adds a default scheme only when the user left one off. A bare IP, `localhost` or a
+     * dotless LAN hostname gets `http://`, because a local Subsonic server almost never
+     * serves TLS; everything else gets `https://`. An explicit scheme is never rewritten.
+     */
+    internal fun normalizeBaseUrl(value: String): String {
+        val normalized = value.trim().trimEnd('/')
+        if (normalized.isEmpty()) return normalized
+        if (normalized.startsWith("http://", ignoreCase = true) ||
+            normalized.startsWith("https://", ignoreCase = true)
+        ) {
+            return normalized
         }
-        return normalized
+        return if (isLocalHost(normalized)) "http://$normalized" else "https://$normalized"
+    }
+
+    private fun isLocalHost(value: String): Boolean {
+        val authority = value.substringBefore('/').substringAfter("//")
+        if (authority.startsWith("[")) return true // bracketed IPv6, always local or tunneled
+        val host = (if (authority.contains(':')) authority.substringBefore(':') else authority)
+            .lowercase()
+        return when {
+            host.isEmpty() -> false
+            host == "localhost" || host == "127.0.0.1" -> true
+            IPV4.matches(host) -> true
+            !host.contains('.') -> true // bare machine name: reachable on the LAN
+            host.endsWith(".local") || host.endsWith(".lan") ||
+                host.endsWith(".internal") || host.endsWith(".home") -> true
+            else -> false
+        }
     }
 
     private companion object {
@@ -93,6 +117,7 @@ class SubsonicCredentialsStore @Inject constructor(
         const val KEY_TOKEN = "token"
         const val KEY_API_VERSION = "api_version"
         const val DEFAULT_API_VERSION = "1.16.1"
+        val IPV4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.androidharness.musicplayer.core.model.Album
 import com.androidharness.musicplayer.core.model.Artist
+import com.androidharness.musicplayer.core.model.DownloadProgress
 import com.androidharness.musicplayer.core.model.Playlist
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.core.result.AppResult
@@ -108,6 +109,9 @@ class LibraryViewModel @Inject constructor(
 
     private val allTracks = repository.observeTracks()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Live byte count of the running download, drawn by the library sync pill. */
+    val downloads: StateFlow<DownloadProgress?> = repository.downloadProgress
 
     private val albums = repository.observeAlbums()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

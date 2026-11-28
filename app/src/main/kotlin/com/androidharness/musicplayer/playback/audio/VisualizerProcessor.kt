@@ -19,6 +19,13 @@ class VisualizerProcessor(
     private val tap: AudioLevelTap,
 ) : BaseAudioProcessor() {
 
+    /**
+     * Flipped by [PlaybackEngine] from the user's setting. While off the processor stays in
+     * the chain as a pure pass-through, so toggling it never rebuilds the player.
+     */
+    @Volatile
+    var enabled: Boolean = true
+
     private var encoding = C.ENCODING_PCM_16BIT
     private var lastPublishMs = 0L
 
@@ -58,6 +65,10 @@ class VisualizerProcessor(
     }
 
     private fun measure(buffer: ByteBuffer) {
+        if (!enabled) {
+            tap.clear()
+            return
+        }
         val now = SystemClock.elapsedRealtime()
         if (now - lastPublishMs < PUBLISH_INTERVAL_MS) return
 

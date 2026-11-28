@@ -165,6 +165,10 @@ data class UiSettings(
     val globalStreamsOptIn: Boolean = false,
     val ringSpinSensitivity: Float = 1f,
     val codecDisplayMode: CodecDisplayMode = CodecDisplayMode.RAW_CONTAINER,
+    /** Drives the live spectrum. Off skips the per-buffer analysis in the audio chain. */
+    val visualizerEnabled: Boolean = true,
+    /** Seed of the last Sonic Flow queue, so the arc reopens where the user left it. */
+    val lastSonicFlowTrackId: String? = null,
 )
 
 /** The shelves a user can swipe through on Home, in place of the mood launchpad. */

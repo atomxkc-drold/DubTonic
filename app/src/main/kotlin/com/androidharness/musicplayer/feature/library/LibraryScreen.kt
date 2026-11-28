@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -49,6 +50,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -67,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -77,21 +80,55 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.androidharness.musicplayer.ui.motion.motionBlurScroll
 import coil3.compose.AsyncImage
 import com.androidharness.musicplayer.feature.player.AudioQuality
+import com.androidharness.musicplayer.feature.player.CodecQualityBadge
 import com.androidharness.musicplayer.feature.player.MiniPlayer
 import com.androidharness.musicplayer.feature.player.PlayerViewModel
-import com.androidharness.musicplayer.feature.player.QualityBadge
 import com.androidharness.musicplayer.feature.player.audioQuality
+import com.androidharness.musicplayer.core.model.DownloadProgress
 import com.androidharness.musicplayer.ui.chrome.ChromeBackdrop
 import com.androidharness.musicplayer.ui.chrome.ChromeTopBar
 import com.androidharness.musicplayer.ui.chrome.LocalChrome
 import com.androidharness.musicplayer.ui.chrome.chromeFieldColors
 import com.androidharness.musicplayer.ui.icons.PlayerIcons
+import com.androidharness.musicplayer.ui.theme.PillShape
 import com.androidharness.musicplayer.ui.theme.SpringSpecs
+import com.androidharness.musicplayer.ui.theme.pillInkOn
+import com.androidharness.musicplayer.ui.theme.pillTint
 
 private val Ink: Color
     @Composable get() = LocalChrome.current.base
+
+/**
+ * Shared pill fill. Contrast comes from the rendered colour, not a fixed white wash: the
+ * tint is clamped and composited over the page before any label colour is chosen, which is
+ * what stops light mode from washing out.
+ */
 private val PillBase: Color
-    @Composable get() = LocalChrome.current.ink.copy(alpha = 0.08f)
+    @Composable get() = pillTint(
+        tint = LocalChrome.current.ink,
+        alpha = if (LocalChrome.current.dark) 0.12f else 0.10f,
+    )
+
+/** Label colour that always sits on the rendered pill, whatever the theme. */
+private val PillInk: Color
+    @Composable get() = pillInkOn(
+        tint = PillBase,
+        base = LocalChrome.current.base,
+        darkInk = LocalChrome.current.ink,
+        lightInk = Color(0xFF0B0F0E),
+    )
+
+/** Opaque popup surface: the base pushed slightly toward the ink so text stays readable. */
+private val MenuSurface: Color
+    @Composable get() = LocalChrome.current.ink
+        .copy(alpha = if (LocalChrome.current.dark) 0.16f else 0.10f)
+        .compositeOver(LocalChrome.current.base)
+
+private val MenuBorder: Color
+    @Composable get() = LocalChrome.current.ink.copy(alpha = 0.18f)
+
+private val MenuShape = RoundedCornerShape(20.dp)
+
 private val StarYellow: Color
     @Composable get() = LocalChrome.current.accent
 private val AccentTeal: Color
@@ -108,15 +145,25 @@ fun LibraryScreen(
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onOpenSong: (String) -> Unit = {},
+    initialSection: LibrarySection = LibrarySection.TRACKS,
     viewModel: LibraryViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val colors by playerViewModel.colors.collectAsStateWithLifecycle()
     val ui by playerViewModel.uiSettings.collectAsStateWithLifecycle()
     val session by playerViewModel.session.collectAsStateWithLifecycle()
     val motion = remember(ui) { SpringSpecs(ui) }
+
+    // Home's Playlists pill lands here: open that section instead of the default Songs tab.
+    LaunchedEffect(initialSection) {
+        viewModel.onIntent(LibraryIntent.SectionChanged(initialSection))
+    }
 
     Box(
         modifier = Modifier
@@ -165,6 +212,14 @@ fun LibraryScreen(
                     onBack = onBack,
                     onOpenSettings = onOpenSettings,
                 )
+
+                if (state.isSyncing || downloads != null) {
+                    Spacer(Modifier.height(10.dp))
+                    SyncProgressPill(
+                        isSyncing = state.isSyncing,
+                        download = downloads,
+                    )
+                }
 
                 Spacer(Modifier.height(10.dp))
 
@@ -249,18 +304,23 @@ fun LibraryScreen(
                         motion = motion,
                         colorFor = viewModel::colorFor,
                         onIntent = viewModel::onIntent,
+                        onOpenArtist = onOpenArtist,
+                        onOpenAlbum = onOpenAlbum,
+                        onOpenSong = onOpenSong,
                     )
                     LibrarySection.ALBUMS -> AlbumsContent(
                         state = state,
                         motion = motion,
                         colorFor = viewModel::colorFor,
                         onIntent = viewModel::onIntent,
+                        onOpenAlbum = onOpenAlbum,
                     )
                     LibrarySection.ARTISTS -> ArtistsContent(
                         state = state,
                         motion = motion,
                         colorFor = viewModel::colorFor,
                         onIntent = viewModel::onIntent,
+                        onOpenArtist = onOpenArtist,
                     )
                     LibrarySection.PLAYLISTS -> PlaylistsContent(
                         state = state,
@@ -286,6 +346,9 @@ private fun ColumnScope.TracksContent(
     motion: SpringSpecs,
     colorFor: suspend (Uri?) -> Color,
     onIntent: (LibraryIntent) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenSong: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         TracksToolbar(
@@ -338,15 +401,16 @@ private fun ColumnScope.TracksContent(
                         )
                     },
                     onGoToArtist = {
-                        onIntent(
-                            LibraryIntent.PlayArtist(item.track.artistId.orEmpty())
-                        )
+                        item.track.artistId
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let(onOpenArtist)
                     },
                     onGoToAlbum = {
-                        onIntent(
-                            LibraryIntent.PlayAlbum(item.track.albumId.orEmpty())
-                        )
+                        item.track.albumId
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let(onOpenAlbum)
                     },
+                    onOpenSong = { onOpenSong(item.track.id) },
                 )
             }
         }
@@ -359,6 +423,7 @@ private fun ColumnScope.AlbumsContent(
     motion: SpringSpecs,
     colorFor: suspend (Uri?) -> Color,
     onIntent: (LibraryIntent) -> Unit,
+    onOpenAlbum: (String) -> Unit,
 ) {
     if (state.albums.isEmpty()) {
         EmptyState(
@@ -384,6 +449,7 @@ private fun ColumnScope.AlbumsContent(
                     motion = motion,
                     colorFor = colorFor,
                     onPlay = { onIntent(LibraryIntent.PlayAlbum(item.album.id)) },
+                    onClick = { onOpenAlbum(item.album.id) },
                 )
             }
         }
@@ -396,6 +462,7 @@ private fun ColumnScope.ArtistsContent(
     motion: SpringSpecs,
     colorFor: suspend (Uri?) -> Color,
     onIntent: (LibraryIntent) -> Unit,
+    onOpenArtist: (String) -> Unit,
 ) {
     if (state.artists.isEmpty()) {
         EmptyState(
@@ -417,12 +484,13 @@ private fun ColumnScope.ArtistsContent(
                 key = { it.artist.id },
             ) { item ->
                 ArtistPill(
-    item = item,
-    motion = motion,
-    colorFor = colorFor,
-    onPlay = { onIntent(LibraryIntent.PlayArtist(item.artist.id)) },
-    isSyncing = state.isSyncing,
-)
+                    item = item,
+                    motion = motion,
+                    colorFor = colorFor,
+                    onPlay = { onIntent(LibraryIntent.PlayArtist(item.artist.id)) },
+                    onClick = { onOpenArtist(item.artist.id) },
+                    isSyncing = state.isSyncing,
+                )
             }
         }
     }
@@ -478,32 +546,34 @@ private fun TracksToolbar(
         Box {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
+                    .clip(PillShape)
                     .background(PillBase)
+                    .border(1.dp, InkText.copy(alpha = 0.14f), PillShape)
                     .clickable { menuOpen = true }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = sort.label(),
-                    color = InkText,
+                    color = PillInk,
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Icon(
                     imageVector = Icons.Filled.ArrowDropDown,
                     contentDescription = "Sort",
-                    tint = InkText.copy(alpha = 0.6f),
+                    tint = PillInk.copy(alpha = 0.7f),
                 )
             }
-            // Glassmorphic dropdown menu with proper backdrop scrim
+            // Opaque popup surface, not a white wash: light mode keeps its dark ink and dark
+            // mode keeps its light ink, on every server and every album tint.
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                // Use a glass surface with backdrop blur and scrim to prevent bleed-through
-                containerColor = PillBase,
-                // Translucent scrim so the menu does not bleed through to the list behind it.
-                modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.22f)),
+                containerColor = MenuSurface,
+                shape = MenuShape,
+                tonalElevation = 0.dp,
+                shadowElevation = 12.dp,
+                modifier = Modifier.border(1.dp, MenuBorder, MenuShape),
             ) {
                 TrackSort.entries.forEach { option ->
                     DropdownMenuItem(
@@ -552,13 +622,17 @@ private fun SectionSelector(
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        LibrarySection.entries.forEach { section ->
-            FilterChipPill(
-                label = section.label(),
-                selected = section == selected,
-                onClick = { onSelect(section) },
-            )
-        }
+        // Playlists is not a switcher entry: it is a destination reached from Home. It still
+        // shows up when it is the active section, so the user is never without a marker.
+        LibrarySection.entries
+            .filter { it != LibrarySection.PLAYLISTS || it == selected }
+            .forEach { section ->
+                FilterChipPill(
+                    label = section.label(),
+                    selected = section == selected,
+                    onClick = { onSelect(section) },
+                )
+            }
     }
 }
 
@@ -630,18 +704,18 @@ private fun FilterChipPill(
         label = {
             Text(
                 label,
-                color = InkText.copy(alpha = if (selected) 1f else 0.7f),
+                color = PillInk.copy(alpha = if (selected) 1f else 0.72f),
                 style = MaterialTheme.typography.labelLarge,
             )
         },
-        shape = RoundedCornerShape(50),
+        shape = PillShape,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = PillBase,
             selectedContainerColor = AccentTeal.copy(alpha = 0.22f),
             disabledContainerColor = PillBase,
-            labelColor = InkText,
-            selectedLabelColor = InkText,
-            disabledLabelColor = InkText.copy(alpha = 0.4f),
+            labelColor = PillInk,
+            selectedLabelColor = PillInk,
+            disabledLabelColor = PillInk.copy(alpha = 0.4f),
         ),
         border = null,
     )
@@ -657,6 +731,7 @@ private fun TrackPill(
     onDownload: () -> Unit,
     onGoToArtist: () -> Unit,
     onGoToAlbum: () -> Unit,
+    onOpenSong: () -> Unit,
 ) {
     var albumColor by remember(item.track.id) { mutableStateOf(DefaultArtColor) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -677,7 +752,7 @@ private fun TrackPill(
         label = "pillBorder",
     )
 
-    val shape = RoundedCornerShape(30.dp)
+    val shape = PillShape
     val track = item.track
     // Bitrate only rides along when the row is wide enough for it; codec + duration
     // come first so a narrow phone still shows what matters.
@@ -688,6 +763,14 @@ private fun TrackPill(
         track.bitrateKbps?.takeIf { it > 0 && wideRow }?.let { "$it kbps" },
     ).joinToString(" · ")
     val quality = track.audioQuality()
+    // The artwork tint can be pale or deep, so the label ink is chosen from the rendered
+    // pill rather than assumed from the theme.
+    val rowInk = pillInkOn(
+        tint = pillColor,
+        base = LocalChrome.current.base,
+        darkInk = InkText,
+        lightInk = Color(0xFF0B0F0E),
+    )
 
     Row(
         modifier = Modifier
@@ -713,14 +796,14 @@ private fun TrackPill(
         ) {
             Text(
                 text = track.title,
-                color = InkText,
+                color = rowInk,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "${track.artist} · ${track.album}",
-                color = InkText.copy(alpha = 0.55f),
+                color = rowInk.copy(alpha = 0.62f),
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -747,7 +830,8 @@ private fun TrackPill(
                 )
                 if (quality != AudioQuality.UNKNOWN) {
                     Spacer(Modifier.width(4.dp))
-                    QualityBadge(quality = quality)
+                    // Codec-specific badge: MP3, AAC, OPUS, FLAC, HI-RES.
+                    CodecQualityBadge(track = track)
                 }
                 Spacer(Modifier.width(2.dp))
                 MetaAction(
@@ -772,13 +856,16 @@ private fun TrackPill(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            // Glassmorphic dropdown menu with proper backdrop scrim
+            // Consistent opaque surface for action menu to prevent bleed-through
+            // from underlying song rows and artwork.
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                containerColor = PillBase,
-                modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.22f)),
+                containerColor = MenuSurface,
+                shape = MenuShape,
+                tonalElevation = 0.dp,
+                shadowElevation = 12.dp,
+                modifier = Modifier.border(1.dp, MenuBorder, MenuShape),
             ) {
                 TrackMenuItem(
                     label = if (track.isFavorite) "Unfavorite" else "Favorite",
@@ -792,14 +879,14 @@ private fun TrackPill(
                     icon = PlayerIcons.Artist,
                 ) {
                     menuOpen = false
-                    onGoToArtist()
+                    onOpenArtist(track.artistId ?: "")
                 }
                 TrackMenuItem(
                     label = "Go to ${track.album}",
                     icon = PlayerIcons.Album,
                 ) {
                     menuOpen = false
-                    onGoToAlbum()
+                    onOpenAlbum(track.albumId ?: "")
                 }
                 TrackMenuItem(
                     label = if (track.isDownloaded) "Remove download" else "Download",
@@ -807,6 +894,13 @@ private fun TrackPill(
                 ) {
                     menuOpen = false
                     onDownload()
+                }
+                TrackMenuItem(
+                    label = "Song details",
+                    icon = Icons.Filled.Info,
+                ) {
+                    menuOpen = false
+                    onOpenSong(track.id)
                 }
             }
         }
@@ -842,7 +936,7 @@ private fun TrackMenuItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = InkText.copy(alpha = 0.7f),
+                tint = InkText.copy(alpha = 0.72f),
                 modifier = Modifier.size(18.dp),
             )
         },
@@ -864,6 +958,7 @@ private fun AlbumPill(
     motion: SpringSpecs,
     colorFor: suspend (Uri?) -> Color,
     onPlay: () -> Unit,
+    onClick: () -> Unit,
 ) {
     var albumColor by remember(item.album.id) { mutableStateOf(DefaultArtColor) }
 
@@ -883,12 +978,18 @@ private fun AlbumPill(
         label = "albumPillBorder",
     )
 
-    val shape = RoundedCornerShape(30.dp)
+    val shape = PillShape
     val meta = listOfNotNull(
         item.album.artist.takeIf { it.isNotBlank() },
         item.album.year?.toString(),
         "${item.album.songCount} songs",
     ).joinToString(" · ")
+    val rowInk = pillInkOn(
+        tint = pillColor,
+        base = LocalChrome.current.base,
+        darkInk = InkText,
+        lightInk = Color(0xFF0B0F0E),
+    )
 
     Row(
         modifier = Modifier
@@ -896,7 +997,7 @@ private fun AlbumPill(
             .clip(shape)
             .background(pillColor)
             .border(1.dp, borderColor, shape)
-            .clickable(onClick = onPlay)
+            .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -914,14 +1015,14 @@ private fun AlbumPill(
         ) {
             Text(
                 text = item.album.name,
-                color = InkText,
+                color = rowInk,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = meta,
-                color = InkText.copy(alpha = 0.55f),
+                color = rowInk.copy(alpha = 0.62f),
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -938,6 +1039,7 @@ private fun ArtistPill(
     motion: SpringSpecs,
     colorFor: suspend (Uri?) -> Color,
     onPlay: () -> Unit,
+    onClick: () -> Unit,
     isSyncing: Boolean = false,
 ) {
     var artistColor by remember(item.artist.id) { mutableStateOf(DefaultArtColor) }
@@ -958,7 +1060,13 @@ private fun ArtistPill(
         label = "artistPillBorder",
     )
 
-    val shape = RoundedCornerShape(30.dp)
+    val shape = PillShape
+    val rowInk = pillInkOn(
+        tint = pillColor,
+        base = LocalChrome.current.base,
+        darkInk = InkText,
+        lightInk = Color(0xFF0B0F0E),
+    )
 
     Row(
         modifier = Modifier
@@ -966,7 +1074,7 @@ private fun ArtistPill(
             .clip(shape)
             .background(pillColor)
             .border(1.dp, borderColor, shape)
-            .clickable(onClick = onPlay)
+            .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -984,7 +1092,7 @@ private fun ArtistPill(
         ) {
             Text(
                 text = item.artist.name,
-                color = InkText,
+                color = rowInk,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -992,13 +1100,13 @@ private fun ArtistPill(
             if (item.artist.albumCount > 0) {
                 Text(
                     text = "${item.artist.albumCount} albums",
-                    color = InkText.copy(alpha = 0.55f),
+                    color = rowInk.copy(alpha = 0.62f),
                     style = MaterialTheme.typography.bodySmall,
                 )
             } else if (isSyncing) {
                 Text(
                     text = "Pending",
-                    color = InkText.copy(alpha = 0.55f),
+                    color = rowInk.copy(alpha = 0.62f),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -1027,7 +1135,7 @@ private fun PlaylistPill(
         label = "playlistPillBorder",
     )
 
-    val shape = RoundedCornerShape(30.dp)
+    val shape = PillShape
     val meta = listOfNotNull(
         item.playlist.owner?.takeIf { it.isNotBlank() },
         "${item.playlist.songCount} songs",
@@ -1196,5 +1304,71 @@ private fun EmptyState(
             style = MaterialTheme.typography.bodyMedium,
             color = InkText.copy(alpha = 0.55f),
         )
+    }
+}
+
+/**
+ * Sync and download progress in one pill, directly under the header's sync button.
+ *
+ * A download wins over a library sync: it is the transfer the user started and can watch.
+ * When the server sends no Content-Length the bar stays indeterminate instead of inventing a
+ * percentage.
+ */
+@Composable
+private fun SyncProgressPill(
+    isSyncing: Boolean,
+    download: DownloadProgress?,
+) {
+    val chrome = LocalChrome.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(PillShape)
+            .background(PillBase)
+            .border(1.dp, chrome.ink.copy(alpha = 0.14f), PillShape)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = when {
+                    download != null -> "Downloading ${download.title}"
+                    else -> "Syncing library"
+                },
+                color = PillInk,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = download?.label ?: "…",
+                color = AccentTeal,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        if (download != null && download.isDeterminate) {
+            LinearProgressIndicator(
+                progress = { download.fraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(PillShape),
+                color = AccentTeal,
+                trackColor = chrome.ink.copy(alpha = 0.16f),
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(PillShape),
+                color = AccentTeal,
+                trackColor = chrome.ink.copy(alpha = 0.16f),
+            )
+        }
     }
 }

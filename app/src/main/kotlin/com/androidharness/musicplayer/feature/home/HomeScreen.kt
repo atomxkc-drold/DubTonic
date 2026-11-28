@@ -143,7 +143,10 @@ fun HomeScreen(
         }
     }
     val stacks = remember(tracks) { buildVibeStacks(tracks, limit = 6, minSize = 3) }
-    val route = remember(tracks) { buildSonicFlow(tracks, maxTracks = 14) }
+    // The persisted seed reopens the arc where the last ride started.
+    val route = remember(tracks, ui.lastSonicFlowTrackId) {
+        buildSonicFlow(tracks, seedId = ui.lastSonicFlowTrackId, maxTracks = 16)
+    }
     var eraStart by rememberSaveable(tracks) { mutableStateOf<String?>(null) }
     val selectedEra = buckets.firstOrNull { it.id == eraStart } ?: buckets.maxByOrNull { it.count }
     val undatedCount = remember(tracks) { undatedTracks(tracks).size }
@@ -383,7 +386,16 @@ fun HomeScreen(
                         ink = ink,
                         muted = muted,
                         animate = animate,
-                        onClick = { viewModel.playFlow(playback.trackId) },
+                        artworkFor = { track -> viewModel.artworkFor(track) },
+                        // The card breathes into the playing track's extracted colour.
+                        playingTint = if (playback.hasQueue) colors.primary else aurora.blobs[1],
+                        isPlaying = playback.isPlaying,
+                        onTogglePlay = playerViewModel::playPause,
+                        onClick = {
+                            viewModel.playFlow(
+                                playback.trackId.ifBlank { ui.lastSonicFlowTrackId.orEmpty() },
+                            )
+                        },
                     )
                 }
 

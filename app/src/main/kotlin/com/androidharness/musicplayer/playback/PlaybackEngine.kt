@@ -62,6 +62,10 @@ class PlaybackEngine @Inject constructor(
         // audio sink, so reusing the injected singletons across a release()/rebuild fed the
         // new player buffers stamped by the old one — the source of the screeching tracks.
         val equalizer = ParametricEqProcessor().also { it.update(snapshot.playback.equalizer) }
+        // Always in the chain, but inert while the user has the visualiser switched off, so
+        // toggling it never rebuilds the player or interrupts playback.
+        val visualizer = VisualizerProcessor(audioLevelTap)
+            .also { it.enabled = snapshot.ui.visualizerEnabled }
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -77,7 +81,7 @@ class PlaybackEngine @Inject constructor(
         } else {
             DspRenderersFactory(
                 context,
-                listOf(replayGain.newProcessor(), equalizer, VisualizerProcessor(audioLevelTap)),
+                listOf(replayGain.newProcessor(), equalizer, visualizer),
             ).setEnableAudioFloatOutput(true)
         }
 
@@ -119,6 +123,15 @@ class PlaybackEngine @Inject constructor(
                     .map { it.playback.skipSilence }
                     .distinctUntilChanged()
                     .collect { enabled -> exoPlayer?.skipSilenceEnabled = enabled }
+            }
+            launch {
+                settings.settings
+                    .map { it.ui.visualizerEnabled }
+                    .distinctUntilChanged()
+                    .collect { enabled ->
+                        visualizer.enabled = enabled
+                        if (!enabled) audioLevelTap.clear()
+                    }
             }
         }
     }

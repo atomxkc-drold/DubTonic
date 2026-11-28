@@ -1,6 +1,7 @@
 package com.androidharness.musicplayer.feature.home
 
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -73,6 +75,7 @@ import coil3.compose.AsyncImage
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.feature.player.PlaybackUiState
 import com.androidharness.musicplayer.ui.chrome.SubsonicBadge
+import com.androidharness.musicplayer.ui.icons.PlayerIcons
 import com.androidharness.musicplayer.ui.theme.SpringSpecs
 import kotlin.math.abs
 import kotlin.math.cos
@@ -258,6 +261,10 @@ fun SonicFlowCard(
     ink: Color,
     muted: Color,
     animate: Boolean,
+    artworkFor: (Track) -> Uri? = { null },
+    playingTint: Color = glow,
+    isPlaying: Boolean = false,
+    onTogglePlay: () -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -269,6 +276,34 @@ fun SonicFlowCard(
         animationSpec = tween(durationMillis = 140),
         label = "flowPress",
     )
+
+    // The card breathes into the colour of whatever is playing, so the flow reads as part of
+    // the now-playing surface instead of a static banner.
+    val liveTint by animateColorAsState(
+        targetValue = playingTint,
+        animationSpec = tween(durationMillis = 900),
+        label = "flowTint",
+    )
+
+    val flowProgress: Float = if (animate) {
+        rememberInfiniteTransition(label = "flow").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 9_500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "flowProgress",
+        ).value
+    } else {
+        0.72f
+    }
+
+    val points = remember(route) { flowPoints(route) }
+    val marker = markerOnPath(points, flowProgress)
+    var waveSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val markerTrack = route.getOrNull(markerIndex(points, flowProgress))
 
     Box(
         modifier = modifier
@@ -283,7 +318,7 @@ fun SonicFlowCard(
                 Brush.linearGradient(
                     listOf(
                         ink.copy(alpha = 0.13f),
-                        glow.copy(alpha = 0.24f),
+                        liveTint.copy(alpha = 0.28f),
                         ink.copy(alpha = 0.08f),
                     )
                 )
@@ -339,13 +374,46 @@ fun SonicFlowCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(14.dp))
-            FlowWave(
-                route = route,
-                accent = accent,
-                glow = glow,
-                animate = animate,
-                modifier = Modifier.fillMaxWidth().height(58.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp)
+                    .onSizeChanged { waveSize = it },
+            ) {
+                FlowWave(
+                    route = route,
+                    accent = accent,
+                    glow = liveTint,
+                    progress = flowProgress,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                // Mini player riding the animating dot: name, cover and a play/pause tap.
+                if (markerTrack != null && waveSize != androidx.compose.ui.unit.IntSize.Zero) {
+                    val pillWidthPx = with(density) { 152.dp.toPx() }
+                    val pillHeightPx = with(density) { 40.dp.toPx() }
+                    val centerX = marker.x * waveSize.width
+                    val centerY = marker.y * waveSize.height
+                    val x = (centerX - pillWidthPx / 2f)
+                        .coerceIn(0f, (waveSize.width - pillWidthPx).coerceAtLeast(0f))
+                        .toInt()
+                    val y = (centerY - pillHeightPx / 2f)
+                        .coerceIn(0f, (waveSize.height - pillHeightPx).coerceAtLeast(0f))
+                        .toInt()
+                    FlowMiniPill(
+                        track = markerTrack,
+                        artwork = artworkFor(markerTrack),
+                        tint = liveTint,
+                        ink = ink,
+                        isPlaying = isPlaying,
+                        onTogglePlay = onTogglePlay,
+                        modifier = Modifier
+                            .offset { androidx.compose.ui.unit.IntOffset(x, y) }
+                            .width(152.dp)
+                            .height(40.dp),
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -385,41 +453,10 @@ private fun FlowWave(
     route: List<Track>,
     accent: Color,
     glow: Color,
-    animate: Boolean,
+    progress: Float,
     modifier: Modifier = Modifier,
 ) {
-    val points = remember(route) {
-        if (route.isEmpty()) return@remember emptyList<Offset>()
-        val sonic = route.map { sonicPoint(it) }
-        val decades = sonic.map { it.decade }
-        val minutes = sonic.map { it.minutes }
-        val minDecade = decades.minOrNull() ?: 0f
-        val maxDecade = decades.maxOrNull() ?: 0f
-        val minMinutes = minutes.minOrNull() ?: 0f
-        val maxMinutes = minutes.maxOrNull() ?: 0f
-        sonic.mapIndexed { index, point ->
-            val x = if (sonic.size == 1) 0.5f else index.toFloat() / (sonic.size - 1)
-            val decadeSpan = (maxDecade - minDecade).coerceAtLeast(0.001f)
-            val minuteSpan = (maxMinutes - minMinutes).coerceAtLeast(0.001f)
-            val y = 1f - ((point.minutes - minMinutes) / minuteSpan) * 0.7f -
-                ((point.decade - minDecade) / decadeSpan) * 0.3f
-            Offset(x, y)
-        }
-    }
-
-    val progress: Float by if (animate) {
-        rememberInfiniteTransition(label = "flow").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 9_500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "flowProgress",
-        )
-    } else {
-        remember { mutableFloatStateOf(0.72f) }
-    }
+    val points = remember(route) { flowPoints(route) }
 
     Canvas(modifier = modifier) {
         if (points.size < 2) {
@@ -479,6 +516,118 @@ private fun FlowWave(
         )
         drawCircle(glow.copy(alpha = 0.22f), radius = 9.dp.toPx(), center = marker)
         drawCircle(Color.White.copy(alpha = 0.9f), radius = 3.2.dp.toPx(), center = marker)
+    }
+}
+
+/**
+ * Normalised route points (0..1 on both axes). Shared by the canvas and the marker pill so
+ * the pill always sits exactly on the drawn line.
+ */
+private fun flowPoints(route: List<Track>): List<Offset> {
+    if (route.isEmpty()) return emptyList()
+    val sonic = route.map { sonicPoint(it) }
+    val decades = sonic.map { it.decade }
+    val minutes = sonic.map { it.minutes }
+    val minDecade = decades.minOrNull() ?: 0f
+    val maxDecade = decades.maxOrNull() ?: 0f
+    val minMinutes = minutes.minOrNull() ?: 0f
+    val maxMinutes = minutes.maxOrNull() ?: 0f
+    return sonic.mapIndexed { index, point ->
+        val x = if (sonic.size == 1) 0.5f else index.toFloat() / (sonic.size - 1)
+        val decadeSpan = (maxDecade - minDecade).coerceAtLeast(0.001f)
+        val minuteSpan = (maxMinutes - minMinutes).coerceAtLeast(0.001f)
+        val y = 1f - ((point.minutes - minMinutes) / minuteSpan) * 0.7f -
+            ((point.decade - minDecade) / decadeSpan) * 0.3f
+        Offset(x, y)
+    }
+}
+
+/** Index of the segment the animating dot is crossing. */
+private fun markerIndex(points: List<Offset>, progress: Float): Int {
+    if (points.size < 2) return 0
+    val step = 1f / (points.size - 1)
+    return (progress.coerceIn(0f, 1f) / step).toInt().coerceIn(0, points.size - 2)
+}
+
+/** Interpolated dot position, in the same normalised space as [flowPoints]. */
+private fun markerOnPath(points: List<Offset>, progress: Float): Offset {
+    if (points.isEmpty()) return Offset.Zero
+    if (points.size == 1) return points.first()
+    val index = markerIndex(points, progress)
+    val step = 1f / (points.size - 1)
+    val local = ((progress.coerceIn(0f, 1f) - index * step) / step).coerceIn(0f, 1f)
+    val from = points[index]
+    val to = points[index + 1]
+    return Offset(
+        x = from.x + (to.x - from.x) * local,
+        y = from.y + (to.y - from.y) * local,
+    )
+}
+
+/**
+ * Floating glass pill that rides the flow line with the animating dot. It shows the track at
+ * that point of the arc and toggles playback on tap.
+ */
+@Composable
+private fun FlowMiniPill(
+    track: Track,
+    artwork: Uri?,
+    tint: Color,
+    ink: Color,
+    isPlaying: Boolean,
+    onTogglePlay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(ink.copy(alpha = 0.22f))
+            .border(1.dp, Color.White.copy(alpha = 0.24f), shape)
+            .clickable(onClick = onTogglePlay)
+            .padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (artwork != null) {
+            AsyncImage(
+                model = artwork,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(50)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(tint.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = track.title.take(1).uppercase(),
+                    color = ink,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = track.title,
+            color = ink,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = if (isPlaying) PlayerIcons.Pause else Icons.Filled.PlayArrow,
+            contentDescription = if (isPlaying) "Pause" else "Play",
+            tint = ink,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 

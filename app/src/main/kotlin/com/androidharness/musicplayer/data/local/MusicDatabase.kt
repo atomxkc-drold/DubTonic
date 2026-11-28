@@ -41,7 +41,7 @@ abstract class MusicDatabase : RoomDatabase() {
     abstract fun playStatsDao(): PlayStatsDao
 
     companion object {
-        const val VERSION: Int = 5
+        const val VERSION: Int = 6
         const val NAME: String = "harness_music.db"
     }
 }

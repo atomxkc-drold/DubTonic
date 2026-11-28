@@ -11,6 +11,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.SingletonImageLoader
 import com.androidharness.musicplayer.data.sync.SyncScheduler
+import com.androidharness.musicplayer.feature.player.NotificationChannels
 import com.androidharness.musicplayer.playback.audio.AudioDiagnostics
 import com.androidharness.musicplayer.ui.image.AppImageLoader
 import dagger.hilt.android.HiltAndroidApp
@@ -49,6 +50,9 @@ class MusicApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Channels must exist before the first notification is posted; creating them here
+        // also covers a launch that starts a download straight from WorkManager.
+        NotificationChannels.ensureCreated(this)
         SingletonImageLoader.setSafe { imageLoader.loader }
         AudioDiagnostics.install(this)
         syncScheduler.schedule()

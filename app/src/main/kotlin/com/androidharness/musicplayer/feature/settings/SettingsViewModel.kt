@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.androidharness.musicplayer.data.remote.SubsonicApi
 import com.androidharness.musicplayer.data.remote.SubsonicAuth
 import com.androidharness.musicplayer.data.remote.SubsonicCredentialsStore
+import com.androidharness.musicplayer.data.remote.SubsonicException
 import com.androidharness.musicplayer.data.remote.SubsonicUrls
 import com.androidharness.musicplayer.data.remote.validated
 import com.androidharness.musicplayer.data.settings.AppSettings
@@ -99,14 +100,29 @@ class SettingsViewModel @Inject constructor(
                     message = "Connected",
                 )
             }.onFailure { error ->
-                credentials.clear()
-                server.value = ServerUiState(
-                    baseUrl = saved.baseUrl,
-                    username = saved.username,
-                    configured = false,
-                    busy = false,
-                    message = error.message ?: "Login failed",
-                )
+                // Only a rejected username/password throws the session away. A timeout, a
+                // blocked cleartext request or a server that is simply off must not erase
+                // credentials the user just entered, or the next launch is signed out.
+                val rejected = (error as? SubsonicException)?.code == CODE_WRONG_CREDENTIALS
+                if (rejected) {
+                    credentials.clear()
+                    server.value = ServerUiState(
+                        baseUrl = saved.baseUrl,
+                        username = saved.username,
+                        configured = false,
+                        busy = false,
+                        message = error.message ?: "Wrong username or password",
+                    )
+                } else {
+                    server.value = ServerUiState(
+                        baseUrl = saved.baseUrl,
+                        username = saved.username,
+                        configured = true,
+                        busy = false,
+                        message = "Server unreachable (${error.message ?: "no answer"}). " +
+                            "Details are saved; sync and playback retry later.",
+                    )
+                }
             }
         }
     }
@@ -259,6 +275,11 @@ class SettingsViewModel @Inject constructor(
         it.copy(ui = it.ui.copy(codecDisplayMode = mode))
     }
 
+    /** Master switch for the audio-tap visualiser inside the playback pipeline. */
+    fun setVisualizerEnabled(enabled: Boolean) = update {
+        it.copy(ui = it.ui.copy(visualizerEnabled = enabled))
+    }
+
     fun setTimeMachineLens(lens: TimeMachineLens) = update {
         it.copy(ui = it.ui.copy(timeMachineLens = lens))
     }
@@ -318,5 +339,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             repository.update(transform)
         }
+    }
+
+    private companion object {
+        /** Subsonic error 40: wrong username or password. */
+        const val CODE_WRONG_CREDENTIALS = 40
     }
 }

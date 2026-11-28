@@ -291,6 +291,21 @@ fun SettingsScreen(
                             checked = settings.playback.equalizer.enabled,
                             onCheckedChange = viewModel::setEqualizerEnabled,
                         )
+                        SwitchRow(
+                            title = "Visualizer",
+                            checked = settings.ui.visualizerEnabled,
+                            onCheckedChange = viewModel::setVisualizerEnabled,
+                        )
+                        Text(
+                            text = if (settings.ui.visualizerEnabled) {
+                                "Spectrum follows the audio chain."
+                            } else {
+                                "Off. The analyser is bypassed, the bars stay flat."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.muted,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
                         SliderRow(
                             title = "EQ preamp",
                             value = settings.playback.equalizer.preampDb,
@@ -463,71 +478,71 @@ private fun ServerCard(
 
     ChromePanel(shape = RoundedCornerShape(24.dp)) {
         OutlinedTextField(
-            value = baseUrl,
-            onValueChange = { baseUrl = it },
-            label = { Text("Server URL") },
-            placeholder = { Text("https://music.example.com") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = chromeFieldColors(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = username,
-            onValueChange = { username = it },
-            label = { Text("Username") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = chromeFieldColors(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("Password") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            visualTransformation = PasswordVisualTransformation(),
-            colors = chromeFieldColors(),
-            modifier = Modifier.fillMaxWidth(),
-        )
+                            value = baseUrl,
+                            onValueChange = { baseUrl = it },
+                            label = { Text("Server URL") },
+                            placeholder = { Text("https://music.example.com") },
+                            singleLine = true,
+                            shape = PillShape,
+                            colors = chromeFieldColors(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = { username = it },
+                            label = { Text("Username") },
+                            singleLine = true,
+                            shape = PillShape,
+                            colors = chromeFieldColors(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Password") },
+                            singleLine = true,
+                            shape = PillShape,
+                            visualTransformation = PasswordVisualTransformation(),
+                            colors = chromeFieldColors(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
         Spacer(Modifier.height(12.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
-                onClick = {
-                    onConnect(baseUrl, username, password)
-                    password = ""
-                },
-                enabled = !server.busy && baseUrl.isNotBlank() && username.isNotBlank(),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = chrome.accent,
-                    contentColor = chrome.accentInk,
-                ),
-            ) {
-                Text(if (server.configured) "Reconnect" else "Connect")
-            }
-            if (server.configured) {
-                OutlinedButton(
-                    onClick = onDisconnect,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = chrome.ink),
-                ) {
-                    Text("Disconnect")
-                }
-            }
-            if (server.busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.height(20.dp),
-                    color = chrome.accent,
-                    strokeWidth = 2.dp,
-                )
-            }
+                        onClick = {
+                            onConnect(baseUrl, username, password)
+                            password = ""
+                        },
+                        enabled = !server.busy && baseUrl.isNotBlank() && username.isNotBlank(),
+                        shape = PillShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = chrome.accent,
+                            contentColor = chrome.accentInk,
+                        ),
+                    ) {
+                        Text(if (server.configured) "Reconnect" else "Connect")
+                    }
+                    if (server.configured) {
+                        OutlinedButton(
+                            onClick = onDisconnect,
+                            shape = PillShape,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = chrome.ink),
+                        ) {
+                            Text("Disconnect")
+                        }
+                    }
+                    if (server.busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.height(20.dp),
+                            color = chrome.accent,
+                            strokeWidth = 2.dp,
+                        )
+                    }
         }
         server.message?.let { message ->
             Spacer(Modifier.height(10.dp))
@@ -538,12 +553,12 @@ private fun ServerCard(
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = chrome.ink),
-            ) {
-                Text("Dismiss")
-            }
+                            onClick = onDismiss,
+                            shape = PillShape,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = chrome.ink),
+                        ) {
+                            Text("Dismiss")
+                        }
         }
     }
 }

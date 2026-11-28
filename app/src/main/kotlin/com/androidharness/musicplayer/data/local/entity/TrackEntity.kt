@@ -36,6 +36,7 @@ data class TrackEntity(
     val genre: String?,
     val bitrateKbps: Int?,
     val sampleRateHz: Int?,
+    val bitsPerSample: Int? = null,
     val channels: Int?,
     val format: String?,
     val sizeBytes: Long?,

@@ -25,6 +25,7 @@ fun SongDto.toTrack(syncedAtMs: Long = System.currentTimeMillis()): Track = Trac
     genre = genre,
     bitrateKbps = bitRate,
     sampleRateHz = samplingRate,
+    bitsPerSample = bitsPerSample?.takeIf { it > 0 },
     channels = channelCount,
     format = suffix,
     sizeBytes = size,

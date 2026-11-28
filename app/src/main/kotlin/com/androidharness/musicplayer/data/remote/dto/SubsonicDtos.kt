@@ -121,6 +121,8 @@ data class SongDto(
     val duration: Int? = null,
     val bitRate: Int? = null,
     val samplingRate: Int? = null,
+    /** Bit depth of the encoded source, e.g. 16 or 24. Servers may omit it. */
+    val bitsPerSample: Int? = null,
     val channelCount: Int? = null,
     val suffix: String? = null,
     val size: Long? = null,

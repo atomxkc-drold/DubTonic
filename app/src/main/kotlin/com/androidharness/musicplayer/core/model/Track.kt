@@ -27,7 +27,17 @@ data class Track(
     val replayGainAlbumDb: Float? = null,
     val addedAtMs: Long = 0,
     val lastSyncedAtMs: Long = 0,
-    val bitDepth: Int? = 16,
+    /**
+     * Bit depth published by the server (`bitsPerSample`). Null when the server does not
+     * report it, so 24-bit detection never fabricates a depth from a default.
+     */
+    val bitsPerSample: Int? = null,
 ) {
     val isLocal: Boolean get() = localUri != null
+
+    /** CD depth when the server stays silent; keeps older callers total. */
+    val bitDepth: Int get() = bitsPerSample ?: 16
+
+    /** True when the source itself is 24-bit or deeper, whatever the container. */
+    val isHighBitDepth: Boolean get() = (bitsPerSample ?: 0) >= 24
 }

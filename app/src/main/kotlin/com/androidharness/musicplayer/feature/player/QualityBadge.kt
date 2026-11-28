@@ -33,9 +33,23 @@ fun Track.audioQuality(): AudioQuality {
     val fmt = format?.lowercase() ?: return AudioQuality.UNKNOWN
     if (fmt !in losslessFormats) return AudioQuality.LOSSY
     val sampleRate = sampleRateHz ?: 0
-    val bitDepth = bitDepth ?: 16
-    return if (sampleRate > 48_000 || bitDepth >= 24) AudioQuality.HI_RES else AudioQuality.LOSSLESS
+    val bitrate = bitrateKbps ?: 0
+    val bitDepth = bitsPerSample ?: 0
+    // Hi-Res rule for FLAC: 24-bit depth or a bitrate above 2.5 Mbps. Anything less is plain
+    // lossless CD audio, and a missing bit depth is never assumed to be 24.
+    if (fmt == "flac") {
+        return if (bitdepthIsHighRes(bitDepth = bitDepth, bitrateKbps = bitrate)) {
+            AudioQuality.HI_RES
+        } else {
+            AudioQuality.LOSSLESS
+        }
+    }
+    return if (bitDepth >= 24 || sampleRate > 48_000) AudioQuality.HI_RES else AudioQuality.LOSSLESS
 }
+
+/** Shared with the badges so the tile and the now-playing line can never disagree. */
+internal fun bitdepthIsHighRes(bitDepth: Int, bitrateKbps: Int): Boolean =
+    bitrateKbps > 2500 || bitDepth >= 24
 
 private data class QualityStyle(
     val label: String,
@@ -74,12 +88,12 @@ fun QualityBadge(
     val textColor = if (highlighted) Color(0xFF000000) else style.textColor
 
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(pillColor)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+                        modifier = modifier
+                            .clip(PillShape)
+                            .background(pillColor)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
         Icon(
             imageVector = style.icon,
             contentDescription = null,
@@ -107,19 +121,23 @@ fun CodecQualityBadge(
     val format = track.format?.uppercase() ?: "UNKNOWN"
     val bitrate = track.bitrateKbps ?: 0
     val sampleRate = track.sampleRateHz ?: 0
-    val bitDepth = track.bitDepth ?: 16
+    val bitDepth = track.bitDepth
     val isDownloaded = track.isDownloaded
     val isLocal = track.isLocal
     val isStreaming = !isDownloaded && !isLocal
 
-    // Determine badge type
+    // Codec first, tier second: a lossless FLAC that is not Hi-Res still says FLAC, and
+    // lossy files say exactly which lossy codec they are.
     val badgeType = when {
         quality == AudioQuality.HI_RES -> BadgeType.HI_RES
-        quality == AudioQuality.LOSSLESS -> BadgeType.LOSSLESS
+        format == "FLAC" -> BadgeType.FLAC
+        format == "ALAC" || format == "WAV" || format == "AIFF" || format == "APE" ->
+            BadgeType.LOSSLESS
         format == "MP3" -> BadgeType.MP3
         format == "AAC" || format == "M4A" -> BadgeType.AAC
         format == "OPUS" -> BadgeType.OPUS
-        format == "FLAC" -> BadgeType.FLAC
+        quality == AudioQuality.LOSSLESS -> BadgeType.LOSSLESS
+        quality == AudioQuality.LOSSY -> BadgeType.LOSSY
         else -> BadgeType.UNKNOWN
     }
 
@@ -143,12 +161,12 @@ fun CodecQualityBadge(
     val finalTextColor = if (highlighted) Color(0xFF000000) else textColor
 
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(finalPillColor)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+                        modifier = modifier
+                            .clip(PillShape)
+                            .background(finalPillColor)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
@@ -186,12 +204,12 @@ fun SourceBadge(
     val pillColor = style.pillColor
 
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(pillColor)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+                        modifier = modifier
+                            .clip(PillShape)
+                            .background(pillColor)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
@@ -219,7 +237,7 @@ fun FullQualityLine(
     val format = track.format?.uppercase() ?: "UNKNOWN"
     val bitrate = track.bitrateKbps ?: 0
     val sampleRate = track.sampleRateHz ?: 0
-    val bitDepth = track.bitDepth ?: 16
+    val bitDepth = track.bitDepth
 
     Row(
         modifier = modifier,

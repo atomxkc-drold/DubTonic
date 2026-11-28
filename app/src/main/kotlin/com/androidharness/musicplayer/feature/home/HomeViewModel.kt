@@ -156,8 +156,19 @@ class HomeViewModel @Inject constructor(
     fun playFlow(seedId: String? = null) {
         val library = tracks.value
         if (library.isEmpty()) return
-        val seed = seedId?.takeIf { it.isNotBlank() } ?: playback.value.trackId.takeIf { it.isNotBlank() }
+        val seed = seedId?.takeIf { it.isNotBlank() }
+            ?: playback.value.trackId.takeIf { it.isNotBlank() }
+            ?: settingsRepository.settings.value.ui.lastSonicFlowTrackId
         play(buildSonicFlow(library, seedId = seed, maxTracks = 60), shuffle = false)
+        // Remember where the ride started: the card and its pill reopen on that track next
+        // launch instead of jumping back to the lowest id in the library.
+        seed?.takeIf { it.isNotBlank() }?.let { id ->
+            viewModelScope.launch {
+                settingsRepository.update {
+                    it.copy(ui = it.ui.copy(lastSonicFlowTrackId = id))
+                }
+            }
+        }
     }
 
     fun playEra(bucket: EraBucket) {

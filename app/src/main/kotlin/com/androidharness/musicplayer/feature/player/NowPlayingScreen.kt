@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,6 +66,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -147,8 +151,20 @@ fun NowPlayingScreen(
                 Spacer(Modifier.weight(1f))
             }
 
-            // Pushes the whole control stack down to sit just above the visualiser.
-            Spacer(Modifier.weight(1f))
+            // The twirling record fills the space between the bar and the controls and
+            // toggles playback on tap.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                TwirlingArt(
+                    artworkUri = playback.artworkUri,
+                    spinning = playback.isPlaying && !uiSettings.reducedMotion,
+                    onClick = viewModel::playPause,
+                )
+            }
 
             Text(
                 text = playback.title.ifBlank { "Nothing playing" },
@@ -341,6 +357,81 @@ fun NowPlayingScreen(
                 active = playback.isPlaying,
             )
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+/**
+ * Album art on a slowly turning record. The rotation stops the moment playback pauses so
+ * the disc reads as "this is playing", and a tap is the play/pause control.
+ */
+@Composable
+private fun TwirlingArt(
+    artworkUri: Uri?,
+    spinning: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 236.dp,
+) {
+    val angle = remember { Animatable(0f) }
+
+    LaunchedEffect(spinning) {
+        if (!spinning) return@LaunchedEffect
+        while (true) {
+            angle.animateTo(
+                targetValue = angle.value + 360f,
+                animationSpec = tween(durationMillis = 26_000, easing = LinearEasing),
+            )
+            angle.snapTo(angle.value % 360f)
+        }
+    }
+
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        // Glass rim, so the disc sits in the same charcoal language as the rest of the UI.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.04f))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.93f)
+                .graphicsLayer { rotationZ = angle.value }
+                .clip(CircleShape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (artworkUri != null) {
+                AsyncImage(
+                    model = artworkUri,
+                    contentDescription = "Album art. Tap to play or pause.",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.White.copy(alpha = 0.06f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "♪",
+                        color = Color.White.copy(alpha = 0.4f),
+                        fontSize = 44.sp,
+                    )
+                }
+            }
+            // Spindle: the one part of a record that never moves with the grooves.
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+            )
         }
     }
 }

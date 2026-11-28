@@ -1,543 +1,359 @@
 package com.androidharness.musicplayer.feature.artist
 
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.foundation.background
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.ViewModel
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.androidharness.musicplayer.core.model.Album
 import com.androidharness.musicplayer.core.model.Artist
 import com.androidharness.musicplayer.core.model.Track
-import com.androidharness.musicplayer.data.remote.SubsonicApi
 import com.androidharness.musicplayer.data.remote.SubsonicUrls
-import com.androidharness.musicplayer.data.remote.toAlbum
-import com.androidharness.musicplayer.data.remote.toArtist
-import com.androidharness.musicplayer.data.remote.validated
-import com.androidharness.musicplayer.data.remote.SubsonicCredentialsStore
+import com.androidharness.musicplayer.data.settings.UiSettings
 import com.androidharness.musicplayer.domain.repository.MusicRepository
 import com.androidharness.musicplayer.domain.repository.SettingsRepository
+import com.androidharness.musicplayer.feature.detail.DetailArtwork
+import com.androidharness.musicplayer.feature.detail.DetailPlayButton
+import com.androidharness.musicplayer.feature.detail.DetailSectionLabel
+import com.androidharness.musicplayer.feature.detail.DetailTrackRow
+import com.androidharness.musicplayer.feature.detail.GlassPill
+import com.androidharness.musicplayer.feature.detail.GlassPillText
+import com.androidharness.musicplayer.feature.detail.artworkUri
+import com.androidharness.musicplayer.feature.detail.toMediaItem
+import com.androidharness.musicplayer.feature.library.albumOrder
 import com.androidharness.musicplayer.feature.player.PlaybackConnection
-import com.androidharness.musicplayer.feature.player.PlaybackUiState
 import com.androidharness.musicplayer.feature.player.PlayerViewModel
 import com.androidharness.musicplayer.ui.chrome.ChromeBackdrop
 import com.androidharness.musicplayer.ui.chrome.ChromeTopBar
 import com.androidharness.musicplayer.ui.chrome.LocalChrome
-import com.androidharness.musicplayer.ui.chrome.chromeFieldColors
-import com.androidharness.musicplayer.ui.icons.PlayerIcons
+import com.androidharness.musicplayer.ui.theme.PillShape
 import com.androidharness.musicplayer.ui.theme.SpringSpecs
-import com.androidharness.musicplayer.ui.glass.GlassSurface
-import coil3.compose.AsyncImage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import androidx.core.net.toUri
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+/**
+ * Artist detail, driven entirely by the local library so it opens offline.
+ *
+ * The id arrives from the navigation route; [bindArtist] is the single place that decides
+ * which artist the screen shows, which keeps the screen free of navigation plumbing.
+ */
 @HiltViewModel
 class ArtistDetailViewModel @Inject constructor(
     private val repository: MusicRepository,
-    private val credentials: SubsonicCredentialsStore,
-    private val api: SubsonicApi,
     private val urls: SubsonicUrls,
     private val connection: PlaybackConnection,
-    private val paletteRepository: com.androidharness.musicplayer.ui.image.AlbumPaletteRepository,
-    private val settingsRepository: SettingsRepository,
+    settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
-    var artistId: String = ""
-    var navController: androidx.navigation.NavController? = null
+    private val artistId = MutableStateFlow("")
 
-    private val _artist = MutableStateFlow<Artist?>(null)
-    val artist: StateFlow<Artist?> = _artist.asStateFlow()
+    val artist: StateFlow<Artist?> = combine(
+        artistId,
+        repository.observeArtists(),
+    ) { id, artists ->
+        if (id.isBlank()) null else artists.firstOrNull { it.id == id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _albums = MutableStateFlow<List<Album>>(emptyList())
-    val albums: StateFlow<List<Album>> = _albums.asStateFlow()
+    private val allTracks = repository.observeTracks()
 
-    private val _isLoading = MutableStateFlow(true)
-    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+    val tracks: StateFlow<List<Track>> = combine(artistId, allTracks) { id, library ->
+        library.filter { track -> track.artistId == id }
+            .sortedWith(
+                compareBy<Track> { it.album }
+                    .thenBy { it.discNumber ?: 1 }
+                    .thenBy { it.trackNumber ?: 0 },
+            )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    /** Albums by id, plus albums that only carry the artist's name (older servers). */
+    val albums: StateFlow<List<Album>> = combine(
+        artistId,
+        repository.observeAlbums(),
+        artist,
+    ) { id, library, current ->
+        val name = current?.name?.trim()?.lowercase()
+        library.filter { album ->
+            album.artistId == id ||
+                (album.artistId.isNullOrBlank() && name != null &&
+                    album.artist.trim().lowercase() == name)
+        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { album: Album -> album.name })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun loadArtist(id: String) {
-        artistId = id
-        _isLoading.value = true
-        _error.value = null
+    val ui: StateFlow<UiSettings> = settingsRepository.settings
+        .map { it.ui }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiSettings())
 
-        viewModelScope.launch {
-            try {
-                val artistDetail = api.getArtist(
-                    urls.rest("getArtist"),
-                    id
-                ).validated().artist ?: run {
-                    _error.value = "Artist not found"
-                    _isLoading.value = false
-                    return@launch
-                }
-
-                _artist.value = Artist(
-                    id = artistDetail.id,
-                    name = artistDetail.name,
-                    albumCount = artistDetail.albumCount ?: artistDetail.album.size,
-                    coverArtId = artistDetail.coverArt,
-                )
-                val albumList = artistDetail.album?.distinctBy { it.id } ?: emptyList()
-                _albums.value = albumList.map { it.toAlbum() }
-                _isLoading.value = false
-            } catch (e: Exception) {
-                _error.value = e.message
-                _isLoading.value = false
-            }
-        }
+    fun bindArtist(id: String) {
+        if (artistId.value != id) artistId.value = id
     }
 
-    fun playAlbum(album: Album) {
-        viewModelScope.launch {
-            val tracks = com.androidharness.musicplayer.feature.library.albumOrder(
-                repository.observeTracks().first().filter { it.albumId == album.id }
-            )
-            if (tracks.isNotEmpty()) {
-                connection.play(tracks.map { it.toMediaItem(urls) }, 0)
-            }
-        }
+    fun artUri(coverArtId: String?): Uri? = artworkUri(urls, coverArtId)
+
+    fun playAll(shuffle: Boolean) {
+        val items = (if (shuffle) tracks.value.shuffled() else tracks.value)
+            .map { it.toMediaItem(urls) }
+        if (items.isEmpty()) return
+        if (shuffle) connection.playShuffled(items) else connection.play(items, 0)
     }
 
-    fun playAll() {
-        viewModelScope.launch {
-            val tracks = com.androidharness.musicplayer.feature.library.sortTracks(
-                repository.observeTracks().first().filter { it.artistId == artistId },
-                com.androidharness.musicplayer.feature.library.TrackSort.ARTIST,
-            )
-            if (tracks.isNotEmpty()) {
-                connection.playShuffled(tracks.map { it.toMediaItem(urls) })
-            }
-        }
+    fun playAlbum(albumId: String) {
+        val items = albumOrder(allTracks.value.filter { it.albumId == albumId })
+            .map { it.toMediaItem(urls) }
+        if (items.isNotEmpty()) connection.play(items, 0)
+    }
+
+    /** Plays the artist queue starting at the tapped song. */
+    fun playTrack(trackId: String) {
+        val queue = tracks.value
+        val index = queue.indexOfFirst { it.id == trackId }
+        if (index < 0) return
+        connection.play(queue.map { it.toMediaItem(urls) }, index)
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ArtistDetailScreen(
-    sharedTransitionScope: SharedTransitionScope,
-    animatedVisibilityScope: AnimatedVisibilityScope,
+    artistId: String,
     onBack: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenSong: (String) -> Unit,
     viewModel: ArtistDetailViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val artist by viewModel.artist.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val error by viewModel.error.collectAsStateWithLifecycle()
+    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
-    val colors by playerViewModel.colors.collectAsStateWithLifecycle()
-    val ui by playerViewModel.uiSettings.collectAsStateWithLifecycle()
     val motion = remember(ui) { SpringSpecs(ui) }
 
-    val artistId = remember { viewModel.artistId }
-    val navController = remember { viewModel.navController }
+    LaunchedEffect(artistId) { viewModel.bindArtist(artistId) }
 
-    // Load artist on first composition
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        viewModel.loadArtist(artistId)
-    }
+    val chrome = LocalChrome.current
 
-    val ink = LocalChrome.current.ink
-    val accent = LocalChrome.current.accent
-    val base = LocalChrome.current.base
-    val PillBase = ink.copy(alpha = 0.08f)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(base)
-    ) {
+    Box(Modifier.fillMaxSize().background(chrome.base)) {
         ChromeBackdrop(
-            artwork = null,
-            primary = colors.primary.takeIf { playback.hasQueue },
-            secondary = colors.secondary.takeIf { playback.hasQueue },
+            artwork = playback.artworkUri,
             blurRadiusDp = ui.blurRadiusDp,
             reducedMotion = ui.reducedMotion,
         )
 
         Column(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
             ChromeTopBar(
                 title = artist?.name ?: "Artist",
                 kicker = "Artist",
                 onBack = onBack,
-                action = {
-                    if (artist != null) {
-                        IconButton(onClick = { /* TODO: More options */ }, modifier = Modifier.size(44.dp)) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = LocalChrome.current.ink, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                },
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
 
-            if (isLoading) {
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        color = accent,
-                        modifier = Modifier.size(48.dp)
-                    )
-                }
-            } else if (error != null) {
-                androidx.compose.foundation.layout.Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(text = error!!, color = ink, style = MaterialTheme.typography.bodyLarge)
-                }
-            } else {
-                artist?.let { artist ->
-                    ArtistDetailContent(
-                        artist = artist,
-                        albums = albums,
-                        motion = motion,
-                        onPlayAll = { viewModel.playAll() },
-                        onPlayAlbum = { album -> viewModel.playAlbum(album) },
-                        onOpenAlbum = { album ->
-                            navController?.navigate("album_detail/$album.id")
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ArtistDetailContent(
-    artist: Artist,
-    albums: List<Album>,
-    motion: SpringSpecs,
-    onPlayAll: () -> Unit,
-    onPlayAlbum: (Album) -> Unit,
-    onOpenAlbum: (Album) -> Unit,
-) {
-    val ink = LocalChrome.current.ink
-    val accent = LocalChrome.current.accent
-    val base = LocalChrome.current.base
-    val PillBase = ink.copy(alpha = 0.08f)
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
-    ) {
-        // Hero header with circular artist image
-        ArtistHeroHeader(
-            artist = artist,
-            onPlayAll = onPlayAll,
-        )
-
-        // Albums section
-        if (albums.isNotEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "ALBUMS",
-                        color = ink.copy(alpha = 0.6f),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                item {
+                    ArtistHero(
+                        artist = artist,
+                        artworkUri = viewModel.artUri(artist?.coverArtId),
+                        albumCount = albums.size,
+                        trackCount = tracks.size,
+                        onPlayAll = { viewModel.playAll(shuffle = false) },
+                        onShuffle = { viewModel.playAll(shuffle = true) },
                     )
                 }
 
-                androidx.compose.foundation.lazy.LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                if (albums.isNotEmpty()) {
+                    item { DetailSectionLabel("ALBUMS · ${albums.size}") }
                     items(albums, key = { it.id }) { album ->
-                        AlbumPill(
+                        ArtistAlbumRow(
                             album = album,
+                            artwork = viewModel.artUri(album.coverArtId),
                             motion = motion,
-                            onPlay = { onPlayAlbum(album) },
-                            onClick = { onOpenAlbum(album) },
+                            onOpen = { onOpenAlbum(album.id) },
+                            onPlay = { viewModel.playAlbum(album.id) },
                         )
                     }
                 }
+
+                if (tracks.isNotEmpty()) {
+                    item { DetailSectionLabel("SONGS · ${tracks.size}") }
+                    items(tracks, key = { it.id }) { track ->
+                        DetailTrackRow(
+                            track = track,
+                            artwork = viewModel.artUri(track.coverArtId),
+                            isPlaying = playback.trackId == track.id && playback.isPlaying,
+                            onPlay = { viewModel.playTrack(track.id) },
+                            onOpenAlbum = track.albumId
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { id -> { onOpenAlbum(id) } },
+                            onOpenDetail = { onOpenSong(track.id) },
+                        )
+                    }
+                }
+
+                if (artist == null) {
+                    item {
+                        Text(
+                            text = "This artist is not in the local library yet. Sync to fill it in.",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 24.dp),
+                        )
+                    }
+                }
+
+                item { Spacer(Modifier.height(24.dp)) }
             }
         }
     }
 }
 
 @Composable
-private fun ArtistHeroHeader(
-    artist: Artist,
+private fun ArtistHero(
+    artist: Artist?,
+    artworkUri: Uri?,
+    albumCount: Int,
+    trackCount: Int,
     onPlayAll: () -> Unit,
+    onShuffle: () -> Unit,
 ) {
-    val ink = LocalChrome.current.ink
-    val accent = LocalChrome.current.accent
-    val base = LocalChrome.current.base
-    val PillBase = ink.copy(alpha = 0.08f)
-
-    val artworkUri = null
-
+    val chrome = LocalChrome.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Circular artist image
-        Box(
-            modifier = Modifier.size(180.dp).clip(androidx.compose.foundation.shape.CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (artworkUri != null) {
-                coil3.compose.AsyncImage(
-                    model = artworkUri,
-                    contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.size(180.dp).clip(androidx.compose.foundation.shape.CircleShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier.size(180.dp).clip(androidx.compose.foundation.shape.CircleShape).background(PillBase),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = artist.name.take(1).uppercase(),
-                        color = ink,
-                        style = MaterialTheme.typography.displayLarge,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    )
-                }
-            }
-        }
-
-        // Artist name
-        Text(
-            text = artist.name,
-            color = ink,
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        DetailArtwork(
+            uri = artworkUri,
+            fallback = artist?.name.orEmpty(),
+            size = 164.dp,
+            shape = CircleShape,
         )
-
-        // Play all button
-        androidx.compose.material3.Button(
-            onClick = onPlayAll,
-            modifier = Modifier.padding(horizontal = 24.dp),
-            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                containerColor = accent,
-                contentColor = Color.Black,
-            ),
-            shape = RoundedCornerShape(50)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
-                Text(text = "Play All", color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(
+            text = artist?.name ?: "Unknown artist",
+            color = chrome.ink,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassPill { GlassPillText("$albumCount ALBUMS") }
+            GlassPill { GlassPillText("$trackCount SONGS") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DetailPlayButton(label = "Play all", onClick = onPlayAll)
+            GlassPill(onClick = onShuffle) {
+                GlassPillText("SHUFFLE")
             }
         }
     }
 }
 
 @Composable
-private fun AlbumPill(
+private fun ArtistAlbumRow(
     album: Album,
+    artwork: Uri?,
     motion: SpringSpecs,
+    onOpen: () -> Unit,
     onPlay: () -> Unit,
-    onClick: () -> Unit,
 ) {
-    val ink = LocalChrome.current.ink
-    val accent = LocalChrome.current.accent
-    val base = LocalChrome.current.base
-    val PillBase = ink.copy(alpha = 0.08f)
-
-    val artworkUri = null
-
-    var albumColor by remember(album.id) { mutableStateOf(Color(0xFF4A5A70)) }
-
-    androidx.compose.runtime.LaunchedEffect(artworkUri) {
-        albumColor = Color(0xFF4A5A70)
-    }
-
-    val pillColor by androidx.compose.animation.animateColorAsState(
-        targetValue = albumColor.copy(alpha = 0.22f),
-        animationSpec = motion.slow(),
-        label = "albumPill",
-    )
-    val borderColor by androidx.compose.animation.animateColorAsState(
-        targetValue = albumColor.copy(alpha = 0.3f),
-        animationSpec = motion.slow(),
-        label = "albumPillBorder",
-    )
-
-    val shape = RoundedCornerShape(30.dp)
-    val meta = listOfNotNull(
-        album.year?.toString(),
-        "${album.songCount} songs",
-    ).joinToString(" · ")
-
+    val chrome = LocalChrome.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(pillColor)
-            .border(1.dp, borderColor, shape)
-            .clickable(onClick = onClick)
+            .clip(PillShape)
+            .background(chrome.ink.copy(alpha = if (chrome.dark) 0.12f else 0.08f))
+            .border(1.dp, chrome.ink.copy(alpha = 0.12f), PillShape)
+            .clickable(onClick = onOpen)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Album thumbnail
-        Box(
-            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (artworkUri != null) {
-                coil3.compose.AsyncImage(
-                    model = artworkUri,
-                    contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)),
-                )
-            } else {
-                Box(
-                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(albumColor.copy(alpha = 0.45f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = album.name.take(1).uppercase(),
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                }
-            }
-        }
-
+        DetailArtwork(
+            uri = artwork,
+            fallback = album.name,
+            size = 54.dp,
+            shape = RoundedCornerShape(16.dp),
+        )
         Column(
-            modifier = Modifier
+            Modifier
                 .weight(1f)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 12.dp),
         ) {
             Text(
                 text = album.name,
-                color = ink,
+                color = chrome.ink,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = meta,
-                color = ink.copy(alpha = 0.55f),
+                text = listOfNotNull(
+                    album.year?.toString(),
+                    "${album.songCount} songs",
+                ).joinToString(" · "),
+                color = chrome.muted,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-
-        // Play affordance
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(
-                    if (true) {
-                        Color.White.copy(alpha = 0.18f)
-                    } else {
-                        Color.White.copy(alpha = 0.05f)
-                    }
-                )
-                .border(
-                    1.dp,
-                    if (true) {
-                        Color.White.copy(alpha = 0.34f)
-                    } else {
-                        Color.White.copy(alpha = 0.10f)
-                    },
-                    androidx.compose.foundation.shape.CircleShape,
-                )
-                .clickable(onClick = onPlay),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = "Play",
-                tint = Color.White,
-                modifier = Modifier.size(24.dp),
+        GlassPill(onClick = onPlay) {
+            Text(
+                text = "PLAY",
+                color = chrome.accent,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
             )
         }
     }
 }
-
-private fun Track.toMediaItem(urls: com.androidharness.musicplayer.data.remote.SubsonicUrls): MediaItem =
-    MediaItem.Builder()
-        .setMediaId(id)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
-                .setArtworkUri(coverArtId?.let { urls.coverArtUrl(it, size = 512).toUri() })
-                .build()
-        )
-        .build()

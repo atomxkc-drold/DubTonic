@@ -2,10 +2,12 @@ package com.androidharness.musicplayer.domain.repository
 
 import com.androidharness.musicplayer.core.model.Album
 import com.androidharness.musicplayer.core.model.Artist
+import com.androidharness.musicplayer.core.model.DownloadProgress
 import com.androidharness.musicplayer.core.model.Playlist
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.core.result.AppResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 data class SyncSummary(
     val artists: Int,
@@ -54,6 +56,9 @@ interface MusicRepository {
     suspend fun toggleFavorite(trackId: String, favorite: Boolean)
 
     suspend fun downloadTrack(trackId: String): AppResult<String>
+
+    /** Bytes written by the running download, or null when nothing is downloading. */
+    val downloadProgress: StateFlow<DownloadProgress?>
 
     suspend fun removeDownload(trackId: String)
 
