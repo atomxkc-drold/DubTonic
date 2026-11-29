@@ -2,6 +2,9 @@ package com.androidharness.musicplayer.feature.player
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
@@ -77,6 +80,13 @@ import com.androidharness.musicplayer.playback.audio.AudioLevelTap
 import com.androidharness.musicplayer.ui.icons.PlayerIcons
 import com.androidharness.musicplayer.ui.theme.PillShape
 import kotlin.math.abs
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 
 /**
  * Full-bleed artwork player.
@@ -371,8 +381,10 @@ fun NowPlayingScreen(
 }
 
 /**
- * Album art card. It fills the space above the title, and its lower band dissolves through
- * an alpha mask so the artwork melts into the blurred backdrop instead of ending on a line.
+ * Album art card: a square cover with rounded corners. It stays fully opaque so the corners
+ * keep their curve, while a blurred, darkened band hides the bottom of the artwork.
+ * A favourited track draws a gold ring that starts at the top centre and runs both ways
+ * around the cover to meet at the bottom centre. Only the ring animates.
  */
 @Composable
 private fun AlbumArtCard(
@@ -384,93 +396,142 @@ private fun AlbumArtCard(
 ) {
     val shape = RoundedCornerShape(28.dp)
     val dissolveStart = (1f - fadeFraction).coerceIn(0.1f, 0.9f)
-    Box(modifier = modifier) {
-        if (favorite) {
-            // Gold halo bleeding past the corners, so a favourited track reads at a glance.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(GoldGlow, shape)
-                    .blur(18.dp)
-                    .graphicsLayer { alpha = 0.55f },
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(shape)
-                .clickable(onClick = onClick),
-        ) {
-        if (artworkUri != null) {
-            AsyncImage(
-                model = artworkUri,
-                contentDescription = "Album art. Tap to play or pause.",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer()
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.Black,
-                                dissolveStart to Color.Black,
-                                1f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.White.copy(alpha = 0.06f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = "\u266a", color = Color.White.copy(alpha = 0.4f), fontSize = 44.sp)
-            }
-        }
-        // Softens the very bottom of the card into the backdrop as well, so the fade reads as
-        // blur rather than a transparent hole.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        dissolveStart to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.55f),
-                    )
-                ),
-        )
-        }
+    val ring = remember { Animatable(0f) }
 
+    LaunchedEffect(favorite) {
         if (favorite) {
-            // Hairline frame around the whole artwork, fading out only right at the very
-            // bottom where the cover itself has already dissolved.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer()
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.Black,
-                                0.88f to Color.Black,
-                                1f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            ) {
+            ring.snapTo(0f)
+            ring.animateTo(1f, tween(durationMillis = 900, easing = LinearEasing))
+        } else {
+            ring.snapTo(0f)
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        // Square artwork: a hair taller than wide, never letterboxed.
+        val side = if (maxWidth < maxHeight) maxWidth else maxHeight
+        Box(modifier = Modifier.size(side)) {
+            if (favorite) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .border(1.5.dp, GoldFrame, shape),
+                        .background(GoldGlow, shape)
+                        .blur(18.dp)
+                        .graphicsLayer { alpha = 0.55f },
                 )
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(shape)
+                    .clickable(onClick = onClick),
+            ) {
+                if (artworkUri != null) {
+                    AsyncImage(
+                        model = artworkUri,
+                        contentDescription = "Album art. Tap to play or pause.",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    // Bottom band: the same cover, blurred, then darkened into the backdrop.
+                    AsyncImage(
+                        model = artworkUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(22.dp)
+                            .graphicsLayer()
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        dissolveStart to Color.Transparent,
+                                        1f to Color.Black,
+                                    ),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            },
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.White.copy(alpha = 0.06f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text = "\u266a", color = Color.White.copy(alpha = 0.4f), fontSize = 44.sp)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                dissolveStart to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.85f),
+                            )
+                        ),
+                )
+            }
+
+            if (favorite) {
+                FavouriteRing(
+                    progress = ring.value,
+                    cornerRadius = 28.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Two strokes that leave the top centre together, travel opposite ways around the rounded
+ * cover and close the loop at the bottom centre. Nothing else on screen moves.
+ */
+@Composable
+private fun FavouriteRing(
+    progress: Float,
+    cornerRadius: Dp,
+    modifier: Modifier = Modifier,
+) {
+    if (progress <= 0f) return
+    Canvas(modifier) {
+        val radius = cornerRadius.toPx()
+        val width = size.width
+        val height = size.height
+        val centreX = width / 2f
+
+        val left = Path().apply {
+            moveTo(centreX, 0f)
+            lineTo(radius, 0f)
+            arcTo(Rect(0f, 0f, radius * 2f, radius * 2f), 270f, -90f, false)
+            lineTo(0f, height - radius)
+            arcTo(Rect(0f, height - radius * 2f, radius * 2f, height), 180f, -90f, false)
+            lineTo(centreX, height)
+        }
+        val right = Path().apply {
+            moveTo(centreX, 0f)
+            lineTo(width - radius, 0f)
+            arcTo(Rect(width - radius * 2f, 0f, width, radius * 2f), 270f, 90f, false)
+            lineTo(width, height - radius)
+            arcTo(Rect(width - radius * 2f, height - radius * 2f, width, height), 0f, 90f, false)
+            lineTo(centreX, height)
+        }
+
+        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+        listOf(left, right).forEach { path ->
+            val measure = PathMeasure()
+            measure.setPath(path, false)
+            val drawn = Path()
+            measure.getSegment(0f, measure.length * progress, drawn, true)
+            drawPath(drawn, color = GoldFrame, style = stroke)
         }
     }
 }
