@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
@@ -136,29 +135,14 @@ fun NowPlayingScreen(
         }
 
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                .padding(horizontal = 24.dp),
+            Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.Start,
         ) {
-            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.White.copy(alpha = 0.85f),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-            }
-
-            // Album art is pushed down so it rests directly above the title, and the
-            // record is gone entirely.
+            // Edge-to-edge cover, running from the very top of the screen down to the title.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 14.dp),
-                contentAlignment = Alignment.BottomCenter,
+                    .weight(1f),
             ) {
                 AlbumArtCard(
                     artworkUri = playback.artworkUri,
@@ -167,6 +151,13 @@ fun NowPlayingScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+            ) {
 
             TextPill(
                 text = playback.title.ifBlank { "Nothing playing" },
@@ -352,7 +343,24 @@ fun NowPlayingScreen(
                 accent = accent,
                 active = playback.isPlaying,
             )
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+
+        // The cover owns the top edge, so the back arrow floats over the artwork.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = Color.White.copy(alpha = 0.85f),
+                )
+            }
         }
     }
 }
@@ -368,13 +376,8 @@ private fun AlbumArtCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(26.dp)
     val dissolveStart = (1f - fadeFraction).coerceIn(0.1f, 0.9f)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .clickable(onClick = onClick),
-    ) {
+    Box(modifier = modifier.clickable(onClick = onClick)) {
         if (artworkUri != null) {
             AsyncImage(
                 model = artworkUri,
