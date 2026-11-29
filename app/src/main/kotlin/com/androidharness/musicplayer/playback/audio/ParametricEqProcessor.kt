@@ -105,7 +105,8 @@ class ParametricEqProcessor : BaseAudioProcessor() {
     }
 
     private fun rebuildFilters(sampleRate: Int = this.sampleRate) {
-        preamp = 10f.pow(settings.preampDb / 20f)
+        preamp = (10f.pow(settings.preampDb / 20f))
+            .takeIf { it.isFinite() }?.coerceIn(0f, 4f) ?: 1f
         val bands = settings.bands.take(16)
         filters = Array(bands.size) { bandIndex ->
             Array(channelCount) {

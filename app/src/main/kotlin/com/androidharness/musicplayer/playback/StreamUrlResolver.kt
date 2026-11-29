@@ -11,6 +11,7 @@ import com.androidharness.musicplayer.data.remote.SubsonicNotConfiguredException
 import com.androidharness.musicplayer.data.remote.SubsonicUrls
 import com.androidharness.musicplayer.data.settings.TranscodeProfile
 import com.androidharness.musicplayer.domain.repository.SettingsRepository
+import com.androidharness.musicplayer.playback.audio.AudioDiagnostics
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -40,6 +41,12 @@ class StreamUrlResolver @Inject constructor(
             throw IOException(PrivacyGateInterceptor.PRIVACY_MESSAGE)
         }
         val profile = profile()
+        // Logged so a track that misbehaves can be tied to the exact codec and bitrate that
+        // were requested for it, instead of guessing after the fact.
+        AudioDiagnostics.record(
+            "stream $trackId codec=${if (profile.enabled) profile.codec.name else "ORIGINAL"} " +
+                "bitrate=${profile.maxBitrateKbps} network=${connectivity.current()}",
+        )
         val streamUrl = try {
             urls.streamUrl(trackId, profile)
         } catch (error: SubsonicNotConfiguredException) {

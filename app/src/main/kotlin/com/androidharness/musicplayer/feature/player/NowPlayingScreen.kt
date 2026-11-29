@@ -4,9 +4,6 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +12,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,7 +64,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -151,44 +149,39 @@ fun NowPlayingScreen(
                 Spacer(Modifier.weight(1f))
             }
 
-            // The twirling record fills the space between the bar and the controls and
-            // toggles playback on tap.
+            // Album art is pushed down so it rests directly above the title, and the
+            // record is gone entirely.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .padding(vertical = 14.dp),
+                contentAlignment = Alignment.BottomCenter,
             ) {
-                TwirlingArt(
+                AlbumArtCard(
                     artworkUri = playback.artworkUri,
-                    spinning = playback.isPlaying && !uiSettings.reducedMotion,
+                    fadeFraction = artBottomFade(uiSettings.backdropBlurRadiusDp),
                     onClick = viewModel::playPause,
                 )
             }
 
-            Text(
+            TextPill(
                 text = playback.title.ifBlank { "Nothing playing" },
-                color = Color.White,
-                fontSize = 21.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.SemiBold,
-                lineHeight = 26.sp,
-                textAlign = TextAlign.Start,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(8.dp))
 
-            Text(
+            TextPill(
                 text = subtitle(playback.artist, playback.album),
-                color = Color.White.copy(alpha = 0.62f),
-                fontSize = 13.sp,
-                textAlign = TextAlign.Start,
+                fontSize = 14.sp,
+                color = Color.White.copy(alpha = 0.78f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             QualityLine(track, accent, uiSettings.codecDisplayMode)
 
@@ -362,46 +355,26 @@ fun NowPlayingScreen(
 }
 
 /**
- * Album art on a slowly turning record. The rotation stops the moment playback pauses so
- * the disc reads as "this is playing", and a tap is the play/pause control.
+ * Album art card, sitting low in the free space directly above the title. Its bottom edge
+ * fades into the backdrop so the artwork never ends on a visible seam.
  */
 @Composable
-private fun TwirlingArt(
+private fun AlbumArtCard(
     artworkUri: Uri?,
-    spinning: Boolean,
+    fadeFraction: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 236.dp,
 ) {
-    val angle = remember { Animatable(0f) }
-
-    LaunchedEffect(spinning) {
-        if (!spinning) return@LaunchedEffect
-        while (true) {
-            angle.animateTo(
-                targetValue = angle.value + 360f,
-                animationSpec = tween(durationMillis = 26_000, easing = LinearEasing),
-            )
-            angle.snapTo(angle.value % 360f)
-        }
-    }
-
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        // Glass rim, so the disc sits in the same charcoal language as the rest of the UI.
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        val side = if (maxWidth < maxHeight) maxWidth else maxHeight
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.04f))
-                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize(0.93f)
-                .graphicsLayer { rotationZ = angle.value }
-                .clip(CircleShape)
+                .size(side)
+                .clip(RoundedCornerShape(26.dp))
                 .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
         ) {
             if (artworkUri != null) {
                 AsyncImage(
@@ -417,28 +390,66 @@ private fun TwirlingArt(
                         .background(Color.White.copy(alpha = 0.06f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "♪",
-                        color = Color.White.copy(alpha = 0.4f),
-                        fontSize = 44.sp,
-                    )
+                    Text(text = "♪", color = Color.White.copy(alpha = 0.4f), fontSize = 44.sp)
                 }
             }
-            // Spindle: the one part of a record that never moves with the grooves.
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                (1f - fadeFraction).coerceIn(0f, 0.95f) to Color.Transparent,
+                                1f to Color.Black,
+                            )
+                        )
+                    )
             )
         }
     }
 }
 
+/** Rounded pill behind a line of text, so the title stays readable over any artwork. */
+@Composable
+private fun TextPill(
+    text: String,
+    fontSize: TextUnit,
+    fontWeight: FontWeight = FontWeight.Normal,
+    color: Color = Color.White,
+    maxLines: Int = 1,
+) {
+    val shape = RoundedCornerShape(fontSize.value * 0.62f)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            lineHeight = (fontSize.value * 1.22f).sp,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /**
- * Sharp cover across the top, then the same image mirrored and blurred underneath it,
- * fading to black — the reflection bleeds the art into the controls instead of a hard edge.
+ * Share of the artwork's bottom edge swallowed by the fade. Raising the backdrop blur also
+ * raises this, which is what hides the seam where the art meets the blurred background.
+ */
+private fun artBottomFade(blurRadiusDp: Int): Float =
+    (0.18f + (blurRadiusDp.coerceIn(0, 60) / 60f) * 0.32f).coerceIn(0.18f, 0.5f)
+
+/**
+ * Mirrored, blurred cover behind the controls. There is no sharp full-width cover any more:
+ * the artwork lives in its own card, so the backdrop only needs a soft top scrim to keep the
+ * back arrow readable.
  */
 @Composable
 private fun BoxScope.ArtworkBackdrop(uri: Uri?, blurRadiusDp: Int = 38) {
@@ -473,28 +484,18 @@ private fun BoxScope.ArtworkBackdrop(uri: Uri?, blurRadiusDp: Int = 38) {
         )
     )
 
-    Box(Modifier.fillMaxWidth().fillMaxHeight(0.44f).align(Alignment.TopCenter)) {
-        AsyncImage(
-            model = uri,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        // Bring the blurred reflection up over the bottom edge of the cover so it melts into
-        // the reflection below instead of ending on a hard line.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.30f to Color.Black.copy(alpha = 0.40f),
-                        1f to Color.Black,
-                    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.22f)
+            .align(Alignment.TopCenter)
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.55f),
+                    1f to Color.Transparent,
                 )
-                .blur(26.dp),
-        )
-    }
+            ),
+    )
 }
 
 @Composable

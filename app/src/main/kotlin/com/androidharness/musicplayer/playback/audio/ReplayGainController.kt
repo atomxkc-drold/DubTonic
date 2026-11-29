@@ -45,15 +45,18 @@ class ReplayGainController @Inject constructor(
             return
         }
 
-        val decibels = when (replayGain.mode) {
+        val rawDecibels = when (replayGain.mode) {
             ReplayGainMode.ALBUM -> track?.replayGainAlbumDb ?: track?.replayGainTrackDb
             ReplayGainMode.TRACK -> track?.replayGainTrackDb ?: track?.replayGainAlbumDb
             ReplayGainMode.OFF -> null
-        } ?: 0f
+        }
+        // A missing tag, or a tag that parsed to NaN/Infinity, must mean "no gain" — never a
+        // NaN multiplier, which turns every sample into full-scale noise.
+        val decibels = rawDecibels?.takeIf { it.isFinite() } ?: 0f
 
         val linear = 10f.pow((decibels + replayGain.preampDb) / 20f)
             // A bogus server-side gain tag must never turn into a wall of noise.
-            .coerceIn(MIN_GAIN, MAX_GAIN)
+            .takeIf { it.isFinite() }?.coerceIn(MIN_GAIN, MAX_GAIN) ?: 1f
         gain = if (replayGain.preventClipping) linear.coerceAtMost(1f) else linear
     }
 

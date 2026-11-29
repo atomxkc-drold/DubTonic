@@ -257,6 +257,8 @@ fun SettingsScreen(
                         )
                         SwitchRow(
                             title = "Audio compatibility mode",
+                            caption = "Bypasses the app's equalizer, ReplayGain and effect chain. " +
+                                "Takes effect the next time playback starts.",
                             checked = settings.playback.audioCompatibilityMode,
                             onCheckedChange = viewModel::setAudioCompatibilityMode,
                         )
@@ -608,6 +610,7 @@ private fun SwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    caption: String? = null,
 ) {
     val chrome = LocalChrome.current
     Row(
@@ -616,12 +619,21 @@ private fun SwitchRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            color = chrome.ink,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = chrome.ink,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (caption != null) {
+                Text(
+                    caption,
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 2.dp, end = 12.dp),
+                )
+            }
+        }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
