@@ -54,6 +54,7 @@ import com.androidharness.musicplayer.R
 import com.androidharness.musicplayer.feature.home.HomeBackdrop
 import com.androidharness.musicplayer.feature.home.auroraFor
 import com.androidharness.musicplayer.feature.home.dayMood
+import com.androidharness.musicplayer.ui.theme.PillShape
 import java.time.LocalTime
 
 /** Colour identity shared by Settings and Library so they sit with the home wall. */
@@ -311,7 +312,7 @@ fun ChromeChip(
     modifier: Modifier = Modifier,
 ) {
     val chrome = LocalChrome.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = PillShape
     Box(
         modifier = modifier
             .height(44.dp)
@@ -413,7 +414,7 @@ fun UsernamePill(
     Box(
         modifier = modifier
             .widthIn(max = maxWidth)
-            .clip(RoundedCornerShape(50))
+            .clip(PillShape)
             .background(BrandYellow)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,

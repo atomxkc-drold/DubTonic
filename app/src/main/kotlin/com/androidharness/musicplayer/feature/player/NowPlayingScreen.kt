@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,6 +54,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -74,6 +75,7 @@ import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.data.settings.CodecDisplayMode
 import com.androidharness.musicplayer.playback.audio.AudioLevelTap
 import com.androidharness.musicplayer.ui.icons.PlayerIcons
+import com.androidharness.musicplayer.ui.theme.PillShape
 import kotlin.math.abs
 
 /**
@@ -162,6 +164,7 @@ fun NowPlayingScreen(
                     artworkUri = playback.artworkUri,
                     fadeFraction = artBottomFade(uiSettings.backdropBlurRadiusDp),
                     onClick = viewModel::playPause,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
 
@@ -355,8 +358,8 @@ fun NowPlayingScreen(
 }
 
 /**
- * Album art card, sitting low in the free space directly above the title. Its bottom edge
- * fades into the backdrop so the artwork never ends on a visible seam.
+ * Album art card. It fills the space above the title, and its lower band dissolves through
+ * an alpha mask so the artwork melts into the blurred backdrop instead of ending on a line.
  */
 @Composable
 private fun AlbumArtCard(
@@ -365,48 +368,56 @@ private fun AlbumArtCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.BottomCenter,
+    val shape = RoundedCornerShape(26.dp)
+    val dissolveStart = (1f - fadeFraction).coerceIn(0.1f, 0.9f)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick),
     ) {
-        val side = if (maxWidth < maxHeight) maxWidth else maxHeight
-        Box(
-            modifier = Modifier
-                .size(side)
-                .clip(RoundedCornerShape(26.dp))
-                .clickable(onClick = onClick),
-        ) {
-            if (artworkUri != null) {
-                AsyncImage(
-                    model = artworkUri,
-                    contentDescription = "Album art. Tap to play or pause.",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.White.copy(alpha = 0.06f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(text = "♪", color = Color.White.copy(alpha = 0.4f), fontSize = 44.sp)
-                }
-            }
+        if (artworkUri != null) {
+            AsyncImage(
+                model = artworkUri,
+                contentDescription = "Album art. Tap to play or pause.",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer()
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Black,
+                                dissolveStart to Color.Black,
+                                1f to Color.Transparent,
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+            )
+        } else {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to Color.Transparent,
-                                (1f - fadeFraction).coerceIn(0f, 0.95f) to Color.Transparent,
-                                1f to Color.Black,
-                            )
-                        )
-                    )
-            )
+                    .background(Color.White.copy(alpha = 0.06f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "\u266a", color = Color.White.copy(alpha = 0.4f), fontSize = 44.sp)
+            }
         }
+        // Softens the very bottom of the card into the backdrop as well, so the fade reads as
+        // blur rather than a transparent hole.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        dissolveStart to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.55f),
+                    )
+                ),
+        )
     }
 }
 
@@ -419,7 +430,7 @@ private fun TextPill(
     color: Color = Color.White,
     maxLines: Int = 1,
 ) {
-    val shape = RoundedCornerShape(fontSize.value * 0.62f)
+    val shape = PillShape
     Box(
         modifier = Modifier
             .clip(shape)
@@ -444,7 +455,7 @@ private fun TextPill(
  * raises this, which is what hides the seam where the art meets the blurred background.
  */
 private fun artBottomFade(blurRadiusDp: Int): Float =
-    (0.18f + (blurRadiusDp.coerceIn(0, 60) / 60f) * 0.32f).coerceIn(0.18f, 0.5f)
+    (0.30f + (blurRadiusDp.coerceIn(0, 60) / 60f) * 0.25f).coerceIn(0.30f, 0.55f)
 
 /**
  * Mirrored, blurred cover behind the controls. There is no sharp full-width cover any more:
