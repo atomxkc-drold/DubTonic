@@ -54,6 +54,7 @@ import com.androidharness.musicplayer.feature.detail.DetailSectionLabel
 import com.androidharness.musicplayer.feature.detail.DetailTrackRow
 import com.androidharness.musicplayer.feature.detail.GlassPill
 import com.androidharness.musicplayer.feature.detail.GlassPillText
+import com.androidharness.musicplayer.feature.detail.MetaCard
 import com.androidharness.musicplayer.feature.detail.artworkUri
 import com.androidharness.musicplayer.feature.detail.toMediaItem
 import com.androidharness.musicplayer.feature.library.albumOrder
@@ -287,8 +288,8 @@ private fun ArtistHero(
             overflow = TextOverflow.Ellipsis,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassPill { GlassPillText("$albumCount ALBUMS") }
-            GlassPill { GlassPillText("$trackCount SONGS") }
+            MetaCard { GlassPillText("$albumCount ALBUMS") }
+            MetaCard { GlassPillText("$trackCount SONGS") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DetailPlayButton(label = "Play all", onClick = onPlayAll)

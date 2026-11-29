@@ -110,6 +110,31 @@ fun GlassPill(
     )
 }
 
+/**
+ * Metadata chip drawn as a small card instead of a pill: flat surface, 14dp corners. Used
+ * for the technical read-out on album and artist pages.
+ */
+@Composable
+fun MetaCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val chrome = LocalChrome.current
+    val shape = RoundedCornerShape(14.dp)
+    val base = modifier
+        .clip(shape)
+        .background(glassPillFill())
+        .border(1.dp, chrome.ink.copy(alpha = 0.12f), shape)
+    Row(
+        modifier = (if (onClick != null) base.clickable(onClick = onClick) else base)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
+
 @Composable
 fun GlassPillText(text: String, modifier: Modifier = Modifier) {
     Text(

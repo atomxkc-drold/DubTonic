@@ -42,6 +42,7 @@ import com.androidharness.musicplayer.feature.detail.DetailSectionLabel
 import com.androidharness.musicplayer.feature.detail.DetailTrackRow
 import com.androidharness.musicplayer.feature.detail.GlassPill
 import com.androidharness.musicplayer.feature.detail.GlassPillText
+import com.androidharness.musicplayer.feature.detail.MetaCard
 import com.androidharness.musicplayer.feature.detail.artworkUri
 import com.androidharness.musicplayer.feature.detail.toMediaItem
 import com.androidharness.musicplayer.feature.library.albumOrder
@@ -181,10 +182,10 @@ fun AlbumDetailScreen(
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    album?.year?.let { year -> GlassPill { GlassPillText("$year") } }
-                                    GlassPill { GlassPillText("${tracks.size} TRACKS") }
+                                    album?.year?.let { year -> MetaCard { GlassPillText("$year") } }
+                                    MetaCard { GlassPillText("${tracks.size} TRACKS") }
                                     if (totalDurationMs > 0) {
-                                        GlassPill { GlassPillText(listenTime(totalDurationMs)) }
+                                        MetaCard { GlassPillText(listenTime(totalDurationMs)) }
                                     }
                                 }
                             }

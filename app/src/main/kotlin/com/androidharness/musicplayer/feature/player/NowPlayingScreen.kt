@@ -37,14 +37,20 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -60,6 +66,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -74,10 +82,13 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import androidx.media3.common.Player
 import com.androidharness.musicplayer.core.model.Track
+import com.androidharness.musicplayer.data.settings.AudioCodec
 import com.androidharness.musicplayer.data.settings.CodecDisplayMode
 import com.androidharness.musicplayer.playback.audio.AudioLevelTap
 import com.androidharness.musicplayer.ui.icons.PlayerIcons
+import com.androidharness.musicplayer.ui.image.AlbumColors
 import com.androidharness.musicplayer.ui.theme.PillShape
 import kotlin.math.abs
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -111,7 +122,16 @@ fun NowPlayingScreen(
     val colors by viewModel.colors.collectAsStateWithLifecycle()
     val levels by viewModel.levels.collectAsStateWithLifecycle()
     val uiSettings by viewModel.uiSettings.collectAsStateWithLifecycle()
+    val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
     val track = details?.takeIf { it.id == playback.trackId }
+    var menuOpen by remember { mutableStateOf(false) }
+    var showTechInfo by remember { mutableStateOf(false) }
+    // Artwork size is a user choice in the overflow menu.
+    val artMargin = when (appSettings.ui.nowPlayingArtSize) {
+        0 -> 34.dp
+        2 -> 2.dp
+        else -> 8.dp
+    }
     val accent = colors.primary
 
     var dragX by remember { mutableFloatStateOf(0f) }
@@ -156,7 +176,7 @@ fun NowPlayingScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .statusBarsPadding()
-                    .padding(start = 10.dp, end = 10.dp, top = 4.dp),
+                    .padding(start = artMargin, end = artMargin, top = 2.dp),
             ) {
                 AlbumArtCard(
                     artworkUri = playback.artworkUri,
@@ -171,15 +191,24 @@ fun NowPlayingScreen(
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
             ) {
 
-            TextPill(
-                text = playback.title.ifBlank { "Nothing playing" },
-                fontSize = 23.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextPill(
+                    text = playback.title.ifBlank { "Nothing playing" },
+                    fontSize = 23.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                TechInfoButton(enabled = track != null) { showTechInfo = true }
+            }
 
             Spacer(Modifier.height(8.dp))
 
@@ -223,7 +252,7 @@ fun NowPlayingScreen(
                 )
             }
 
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(22.dp))
 
             Row(
                 Modifier.fillMaxWidth(),
@@ -253,21 +282,36 @@ fun NowPlayingScreen(
                     description = "Audio spectrum",
                     onClick = onOpenSettings,
                 )
-                QuickAction(
-                    icon = Icons.Filled.Info,
-                    description = "Track details",
-                    onClick = onOpenSettings,
-                )
-                QuickAction(
-                    icon = Icons.Filled.MoreVert,
-                    description = "More options",
-                    onClick = onOpenSettings,
-                )
+                Box {
+                    QuickAction(
+                        icon = Icons.Filled.MoreVert,
+                        description = "More options",
+                        onClick = { menuOpen = true },
+                    )
+                    NowPlayingMenu(
+                        expanded = menuOpen,
+                        onDismiss = { menuOpen = false },
+                        shuffleEnabled = playback.shuffleEnabled,
+                        repeatMode = playback.repeatMode,
+                        compatibility = appSettings.playback.audioCompatibilityMode,
+                        cellularCodec = appSettings.network.cellularTranscode.codec,
+                        artSize = appSettings.ui.nowPlayingArtSize,
+                        onShuffle = viewModel::toggleShuffle,
+                        onRepeat = viewModel::cycleRepeat,
+                        onCompatibility = {
+                            viewModel.setAudioCompatibility(
+                                !appSettings.playback.audioCompatibilityMode
+                            )
+                        },
+                        onCellularCodec = viewModel::setCellularCodec,
+                        onArtSize = viewModel::setArtworkSize,
+                    )
+                }
             }
 
             // Comfortable separation between the action row and the transport row: both are
             // full touch targets, so they must not read as one dense cluster.
-            Spacer(Modifier.height(34.dp))
+            Spacer(Modifier.height(18.dp))
 
             Row(
                 Modifier.fillMaxWidth(),
@@ -355,11 +399,15 @@ fun NowPlayingScreen(
 
             BeatVisualizer(
                 levels = levels,
-                accent = accent,
+                palette = colors,
                 active = playback.isPlaying,
             )
                 Spacer(Modifier.height(8.dp))
             }
+        }
+
+        if (showTechInfo) {
+            TrackTechDialog(track = track, onDismiss = { showTechInfo = false })
         }
 
         // The cover owns the top edge, so the back arrow floats over the artwork.
@@ -547,10 +595,11 @@ private fun TextPill(
     fontWeight: FontWeight = FontWeight.Normal,
     color: Color = Color.White,
     maxLines: Int = 1,
+    modifier: Modifier = Modifier,
 ) {
     val shape = PillShape
     Box(
-        modifier = Modifier
+        modifier = modifier
             .clip(shape)
             .background(Color.White.copy(alpha = 0.10f))
             .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
@@ -688,7 +737,7 @@ private fun QuickAction(
 @Composable
 private fun BeatVisualizer(
     levels: FloatArray,
-    accent: Color,
+    palette: AlbumColors,
     active: Boolean,
 ) {
     val smoothed = remember { FloatArray(AudioLevelTap.BAR_COUNT) }
@@ -721,9 +770,10 @@ private fun BeatVisualizer(
             val value = smoothed[index].coerceIn(0f, 1f)
             val barHeight = (size.height * (0.05f + 0.95f * value)).coerceAtLeast(2f)
             val x = index * (barWidth + gap)
+            val tint = barTint(palette, index)
             drawRoundRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(accent, accent.copy(alpha = 0.35f)),
+                    colors = listOf(tint, tint.copy(alpha = 0.35f)),
                     startY = size.height - barHeight,
                     endY = size.height,
                 ),
@@ -736,6 +786,189 @@ private fun BeatVisualizer(
 }
 
 private val SILENCE = FloatArray(AudioLevelTap.BAR_COUNT)
+
+/**
+ * Every bar takes a colour that already exists in the artwork: the vibrant tone, the muted
+ * tone, and blends of the two. Dark palettes are lifted so the spectrum stays visible.
+ */
+private fun barTint(palette: AlbumColors, index: Int): Color {
+    val mixed = when (index % 3) {
+        0 -> palette.primary
+        1 -> palette.secondary
+        else -> lerp(palette.primary, palette.secondary, 0.5f)
+    }
+    return if (mixed.luminance() < 0.22f) lerp(mixed, Color.White, 0.45f) else mixed
+}
+
+/** Small ringed glyph that sits beside the title and opens the technical read-out. */
+@Composable
+private fun TechInfoButton(enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .border(1.dp, Color.White.copy(alpha = if (enabled) 0.35f else 0.15f), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Info,
+            contentDescription = "Technical details",
+            tint = Color.White.copy(alpha = if (enabled) 0.75f else 0.25f),
+            modifier = Modifier.size(13.dp),
+        )
+    }
+}
+
+/** Overflow menu on Now Playing. Every row acts immediately; nothing opens Settings. */
+@Composable
+private fun NowPlayingMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    compatibility: Boolean,
+    cellularCodec: AudioCodec,
+    artSize: Int,
+    onShuffle: () -> Unit,
+    onRepeat: () -> Unit,
+    onCompatibility: () -> Unit,
+    onCellularCodec: (AudioCodec) -> Unit,
+    onArtSize: (Int) -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = MenuBackground,
+    ) {
+        MenuRow(
+            label = if (shuffleEnabled) "Shuffle · On" else "Shuffle · Off",
+            onClick = onShuffle,
+        )
+        MenuRow(
+            label = "Repeat · " + when (repeatMode) {
+                Player.REPEAT_MODE_ONE -> "One"
+                Player.REPEAT_MODE_ALL -> "All"
+                else -> "Off"
+            },
+            onClick = onRepeat,
+        )
+        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+        MenuRow(
+            label = "Audio compatibility · ${if (compatibility) "On" else "Off"}",
+            onClick = onCompatibility,
+        )
+        MenuRow(
+            label = "Cellular codec · " + cellularCodecLabel(cellularCodec),
+            onClick = {
+                val all = AudioCodec.entries
+                onCellularCodec(all[(cellularCodec.ordinal + 1) % all.size])
+            },
+        )
+        MenuRow(
+            label = "Album artwork size · " + when (artSize) {
+                0 -> "Small"
+                2 -> "Large"
+                else -> "Medium"
+            },
+            onClick = { onArtSize((artSize + 1) % 3) },
+        )
+    }
+}
+
+@Composable
+private fun MenuRow(label: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 14.sp,
+            )
+        },
+        onClick = onClick,
+    )
+}
+
+private fun cellularCodecLabel(codec: AudioCodec): String = when (codec) {
+    AudioCodec.ORIGINAL -> "Original"
+    AudioCodec.MP3 -> "MP3"
+    AudioCodec.AAC -> "AAC"
+    AudioCodec.OPUS -> "Opus"
+    AudioCodec.FLAC -> "FLAC"
+}
+
+/** Technical read-out for the current track. */
+@Composable
+private fun TrackTechDialog(track: Track?, onDismiss: () -> Unit) {
+    if (track == null) return
+    val format = track.format?.uppercase()
+    val rows = buildList {
+        add("Format" to (format ?: "Unknown"))
+        track.bitrateKbps?.takeIf { it > 0 }?.let { add("Bitrate" to "$it kbps") }
+        track.sampleRateHz?.takeIf { it > 0 }?.let { add("Sample rate" to sampleRateLabel(it)) }
+        if (track.bitsPerSample != null) add("Bit depth" to "${track.bitsPerSample} bit")
+        track.channels?.takeIf { it > 0 }?.let { add("Channels" to "$it") }
+        add("Quality" to when (track.audioQuality()) {
+            AudioQuality.HI_RES -> "Hi-Res"
+            AudioQuality.LOSSLESS -> "Lossless"
+            AudioQuality.LOSSY -> "Lossy"
+            AudioQuality.UNKNOWN -> "Unknown"
+        })
+        add("Source" to if (track.isDownloaded) "Offline copy" else "Subsonic stream")
+        track.sizeBytes?.takeIf { it > 0 }?.let {
+            add("Size" to "${it / (1024 * 1024)} MB")
+        }
+        track.replayGainTrackDb?.let { add("ReplayGain" to "${"%.1f".format(it)} dB") }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MenuBackground,
+        titleContentColor = Color.White,
+        textContentColor = Color.White.copy(alpha = 0.8f),
+        title = {
+            Column {
+                Text(track.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = listOf(track.artist, track.album).filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.6f),
+                )
+            }
+        },
+        text = {
+            Column {
+                rows.forEach { (label, value) ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                        Text(
+                            value,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color.White.copy(alpha = 0.9f),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = Color.White.copy(alpha = 0.85f))
+            }
+        },
+    )
+}
+
+private val MenuBackground = Color(0xFF16171B)
 
 private fun subtitle(artist: String, album: String): String = when {
     artist.isBlank() && album.isBlank() -> " "

@@ -165,6 +165,8 @@ data class UiSettings(
     val globalStreamsOptIn: Boolean = false,
     val ringSpinSensitivity: Float = 1f,
     val codecDisplayMode: CodecDisplayMode = CodecDisplayMode.RAW_CONTAINER,
+    /** Margins around the Now Playing artwork: 0 small, 1 medium, 2 large. */
+    val nowPlayingArtSize: Int = 1,
     /** Drives the live spectrum. Off skips the per-buffer analysis in the audio chain. */
     val visualizerEnabled: Boolean = true,
     /** Seed of the last Sonic Flow queue, so the arc reopens where the user left it. */

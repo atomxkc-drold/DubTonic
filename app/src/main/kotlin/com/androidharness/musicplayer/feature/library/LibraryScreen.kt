@@ -833,17 +833,6 @@ private fun TrackPill(
                     // Codec-specific badge: MP3, AAC, OPUS, FLAC, HI-RES.
                     CodecQualityBadge(track = track)
                 }
-                Spacer(Modifier.width(2.dp))
-                MetaAction(
-                    icon = if (track.isDownloaded) PlayerIcons.Check else PlayerIcons.Download,
-                    contentDescription = if (track.isDownloaded) {
-                        "Remove download"
-                    } else {
-                        "Download"
-                    },
-                    tint = if (track.isDownloaded) AccentTeal else InkText.copy(alpha = 0.5f),
-                    onClick = onDownload,
-                )
             }
         }
 

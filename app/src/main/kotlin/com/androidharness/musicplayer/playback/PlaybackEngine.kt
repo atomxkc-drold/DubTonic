@@ -9,11 +9,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.data.connectivity.ConnectivityMonitor
+import com.androidharness.musicplayer.data.settings.EqualizerSettings
 import com.androidharness.musicplayer.domain.repository.SettingsRepository
 import com.androidharness.musicplayer.playback.audio.AudioLevelTap
 import com.androidharness.musicplayer.playback.audio.AudioDiagnostics
@@ -48,6 +48,8 @@ class PlaybackEngine @Inject constructor(
     private var settingsJob: Job? = null
     private var exoPlayer: ExoPlayer? = null
     private var consecutiveErrors = 0
+    private var currentTrack: Track? = null
+    private var eqProcessor: ParametricEqProcessor? = null
 
     val player: ExoPlayer
         get() = checkNotNull(exoPlayer) { "PlaybackEngine.ensureCreated() was not called" }
@@ -62,6 +64,7 @@ class PlaybackEngine @Inject constructor(
         // audio sink, so reusing the injected singletons across a release()/rebuild fed the
         // new player buffers stamped by the old one — the source of the screeching tracks.
         val equalizer = ParametricEqProcessor().also { it.update(snapshot.playback.equalizer) }
+        eqProcessor = equalizer
         // Always in the chain, but inert while the user has the visualiser switched off, so
         // toggling it never rebuilds the player or interrupts playback.
         val visualizer = VisualizerProcessor(audioLevelTap)
@@ -75,9 +78,10 @@ class PlaybackEngine @Inject constructor(
         val compatibility = snapshot.playback.audioCompatibilityMode
 
         val renderers = if (compatibility) {
-            // Plain Media3 sink: no float output and no custom processor chain. Either rules
-            // the DSP chain out of a pitch fault, or keeps the app usable while it is fixed.
-            DefaultRenderersFactory(context)
+            // Plain Media3 sink: no EQ and no ReplayGain. The level tap is a pure pass-through
+            // that only copies the buffer, so the visualiser still has data while nothing
+            // about the audio itself is altered.
+            DspRenderersFactory(context, listOf(visualizer))
         } else {
             DspRenderersFactory(
                 context,
@@ -126,6 +130,12 @@ class PlaybackEngine @Inject constructor(
             }
             launch {
                 settings.settings
+                    .map { it.playback.audioCompatibilityMode }
+                    .distinctUntilChanged()
+                    .collect { enabled -> applyCompatibilityMode(enabled) }
+            }
+            launch {
+                settings.settings
                     .map { it.ui.visualizerEnabled }
                     .distinctUntilChanged()
                     .collect { enabled ->
@@ -139,7 +149,23 @@ class PlaybackEngine @Inject constructor(
     fun onTrackChanged(track: Track?) {
         // A previous track's fallback must not leak into the next song.
         streamFallback.preferOriginal = false
+        currentTrack = track
         replayGain.onTrack(track)
+    }
+
+    /**
+     * Applies (or lifts) the compatibility bypass on a player that is already running, so the
+     * menu switch has an audible effect without restarting playback: the EQ is flattened and
+     * ReplayGain returns to unity, which is the part of the chain a live player can change.
+     */
+    fun applyCompatibilityMode(enabled: Boolean) {
+        val equalizerSettings = settings.settings.value.playback.equalizer
+        eqProcessor?.update(if (enabled) EqualizerSettings(enabled = false) else equalizerSettings)
+        if (enabled) {
+            replayGain.refresh()
+        } else {
+            replayGain.onTrack(currentTrack)
+        }
     }
 
     /**
@@ -180,5 +206,6 @@ class PlaybackEngine @Inject constructor(
         settingsJob = null
         exoPlayer?.release()
         exoPlayer = null
+        eqProcessor = null
     }
 }

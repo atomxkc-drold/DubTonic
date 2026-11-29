@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.data.remote.SubsonicCredentialsStore
 import com.androidharness.musicplayer.data.remote.SubsonicSession
+import com.androidharness.musicplayer.data.settings.AppSettings
+import com.androidharness.musicplayer.data.settings.AudioCodec
 import com.androidharness.musicplayer.data.settings.UiSettings
 import com.androidharness.musicplayer.domain.repository.MusicRepository
 import com.androidharness.musicplayer.domain.repository.SettingsRepository
@@ -30,7 +32,7 @@ class PlayerViewModel @Inject constructor(
     private val connection: PlaybackConnection,
     private val repository: MusicRepository,
     paletteRepository: AlbumPaletteRepository,
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
     private val audioLevelTap: AudioLevelTap,
     credentials: SubsonicCredentialsStore,
 ) : ViewModel() {
@@ -47,6 +49,9 @@ class PlayerViewModel @Inject constructor(
         .distinctUntilChanged()
         .mapLatest { uri -> paletteRepository.colorsFor(uri) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlbumColors())
+
+    val appSettings: StateFlow<AppSettings> = settingsRepository.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
     val uiSettings: StateFlow<UiSettings> = settingsRepository.settings
         .map { it.ui }
@@ -85,5 +90,35 @@ class PlayerViewModel @Inject constructor(
     fun setRating(rating: Int) {
         val track = details.value ?: return
         viewModelScope.launch { repository.setRating(track.id, rating) }
+    }
+
+    fun setAudioCompatibility(enabled: Boolean) = update { settings ->
+        settings.copy(playback = settings.playback.copy(audioCompatibilityMode = enabled))
+    }
+
+    fun setCellularCodec(codec: AudioCodec) = update { settings ->
+        val network = settings.network
+        settings.copy(
+            network = network.copy(
+                cellularTranscode = network.cellularTranscode.copy(
+                    enabled = codec != AudioCodec.ORIGINAL,
+                    codec = codec,
+                    maxBitrateKbps = if (codec == AudioCodec.ORIGINAL) {
+                        0
+                    } else {
+                        network.cellularTranscode.maxBitrateKbps.coerceAtLeast(96)
+                    },
+                )
+            )
+        )
+    }
+
+    /** 0 small, 1 medium, 2 large. */
+    fun setArtworkSize(size: Int) = update { settings ->
+        settings.copy(ui = settings.ui.copy(nowPlayingArtSize = size.coerceIn(0, 2)))
+    }
+
+    private fun update(transform: (AppSettings) -> AppSettings) {
+        viewModelScope.launch { settingsRepository.update(transform) }
     }
 }
