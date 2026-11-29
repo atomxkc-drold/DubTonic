@@ -4,9 +4,11 @@
 A Kotlin-first Android application built with Jetpack Compose, Clean Architecture, and an offline-first Room data layer, developed on a Samsung Galaxy S25 using Termux, Shizuku/ADB, and Android Harness[span_0](start_span)[span_0](end_span).
 
 ## Build & Run
-- Build debug APK with configuration cache: `./gradlew :app:assembleDebug --configuration-cache`
-- Run unit tests: `./gradlew test`
-- Run lint and style checks: `./gradlew lint detekt spotlessCheck`
+- Android mounts `/storage/emulated/0` noexec, so `./gradlew` fails with exit 126
+  ("Permission denied") and `chmod +x` does not stick. Run the wrapper through bash.
+- Build debug APK: `bash gradlew :app:assembleDebug --configuration-cache`
+- Run unit tests: `bash gradlew test`
+- Run lint and style checks: `bash gradlew lint detekt spotlessCheck`
 - Target toolchain: Kotlin 2.0+ (K2), JVM 17, `minSdk 24`, `targetSdk 35`, `compileSdk 35`, Gradle 8.7+ Kotlin DSL with `gradle/libs.versions.toml` and KSP.
 
 ## Conventions
