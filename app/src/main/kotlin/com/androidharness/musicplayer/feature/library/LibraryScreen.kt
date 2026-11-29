@@ -879,14 +879,14 @@ private fun TrackPill(
                     icon = PlayerIcons.Artist,
                 ) {
                     menuOpen = false
-                    onOpenArtist(track.artistId ?: "")
+                    onGoToArtist()
                 }
                 TrackMenuItem(
                     label = "Go to ${track.album}",
                     icon = PlayerIcons.Album,
                 ) {
                     menuOpen = false
-                    onOpenAlbum(track.albumId ?: "")
+                    onGoToAlbum()
                 }
                 TrackMenuItem(
                     label = if (track.isDownloaded) "Remove download" else "Download",
@@ -900,7 +900,7 @@ private fun TrackPill(
                     icon = Icons.Filled.Info,
                 ) {
                     menuOpen = false
-                    onOpenSong(track.id)
+                    onOpenSong()
                 }
             }
         }

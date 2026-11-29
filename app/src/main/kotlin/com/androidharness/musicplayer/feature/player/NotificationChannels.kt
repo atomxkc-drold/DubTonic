@@ -98,7 +98,7 @@ class DownloadNotifier @Inject constructor(
 
     fun cancel() {
         reset()
-        runCatching { NotificationManagerCompat.from(context).cancel(DOWNLOAD_NOTIFICATION_ID) }
+        runCatching { NotificationManagerCompat.from(context).cancel(NotificationChannels.DOWNLOAD_NOTIFICATION_ID) }
     }
 
     private fun reset() {

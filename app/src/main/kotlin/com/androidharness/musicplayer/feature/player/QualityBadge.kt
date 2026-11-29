@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.data.settings.CodecDisplayMode
 import com.androidharness.musicplayer.ui.icons.PlayerIcons
+import com.androidharness.musicplayer.ui.theme.PillShape
 
 enum class AudioQuality { LOSSLESS, LOSSY, HI_RES, UNKNOWN }
 

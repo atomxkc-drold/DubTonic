@@ -62,7 +62,7 @@ class SubsonicMusicRepository @Inject constructor(
     private val playStatsDao: PlayStatsDao,
     private val api: SubsonicApi,
     private val urls: SubsonicUrls,
-    private val credentials: [redacted],
+    private val credentials: SubsonicCredentialsStore,
     private val settings: SettingsRepository,
     private val connectivity: ConnectivityMonitor,
     private val httpClient: OkHttpClient,

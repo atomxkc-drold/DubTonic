@@ -54,6 +54,7 @@ import com.androidharness.musicplayer.ui.chrome.ChromeTopBar
 import com.androidharness.musicplayer.ui.chrome.LocalChrome
 import com.androidharness.musicplayer.ui.chrome.SectionLabel
 import com.androidharness.musicplayer.ui.chrome.chromeFieldColors
+import com.androidharness.musicplayer.ui.theme.PillShape
 
 @Composable
 fun SettingsScreen(

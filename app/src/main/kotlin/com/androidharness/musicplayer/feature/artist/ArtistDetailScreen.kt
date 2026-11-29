@@ -96,7 +96,8 @@ class ArtistDetailViewModel @Inject constructor(
         if (id.isBlank()) null else artists.firstOrNull { it.id == id }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val allTracks = repository.observeTracks()
+    private val allTracks: StateFlow<List<Track>> = repository.observeTracks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val tracks: StateFlow<List<Track>> = combine(artistId, allTracks) { id, library ->
         library.filter { track -> track.artistId == id }
