@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
@@ -138,15 +139,19 @@ fun NowPlayingScreen(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.Start,
         ) {
-            // Edge-to-edge cover, running from the very top of the screen down to the title.
+            // Nearly edge to edge: a thin margin, rounded corners, tucked under the status
+            // bar and ending just above the title.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .statusBarsPadding()
+                    .padding(start = 10.dp, end = 10.dp, top = 4.dp),
             ) {
                 AlbumArtCard(
                     artworkUri = playback.artworkUri,
                     fadeFraction = artBottomFade(uiSettings.backdropBlurRadiusDp),
+                    favorite = track?.isFavorite == true,
                     onClick = viewModel::playPause,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -373,11 +378,29 @@ fun NowPlayingScreen(
 private fun AlbumArtCard(
     artworkUri: Uri?,
     fadeFraction: Float,
+    favorite: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(28.dp)
     val dissolveStart = (1f - fadeFraction).coerceIn(0.1f, 0.9f)
-    Box(modifier = modifier.clickable(onClick = onClick)) {
+    Box(modifier = modifier) {
+        if (favorite) {
+            // Gold halo bleeding past the corners, so a favourited track reads at a glance.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(GoldGlow, shape)
+                    .blur(18.dp)
+                    .graphicsLayer { alpha = 0.55f },
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .clickable(onClick = onClick),
+        ) {
         if (artworkUri != null) {
             AsyncImage(
                 model = artworkUri,
@@ -421,8 +444,39 @@ private fun AlbumArtCard(
                     )
                 ),
         )
+        }
+
+        if (favorite) {
+            // Hairline frame around the whole artwork, fading out only right at the very
+            // bottom where the cover itself has already dissolved.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer()
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Black,
+                                0.88f to Color.Black,
+                                1f to Color.Transparent,
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(1.5.dp, GoldFrame, shape),
+                )
+            }
+        }
     }
 }
+
+private val GoldGlow = Color(0xFFFFD75E)
+private val GoldFrame = Color(0xFFF2C14E)
 
 /** Rounded pill behind a line of text, so the title stays readable over any artwork. */
 @Composable
