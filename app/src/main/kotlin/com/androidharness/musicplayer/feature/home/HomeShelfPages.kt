@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -141,13 +142,25 @@ internal fun HomeShelfPages(
         Spacer(Modifier.height(12.dp))
 
         val current = shelves[selectedIndex]
-        ShelfModeBar(
-            mode = modes[current.name].toMode(),
-            accent = accent,
+        var viewOpen by remember { mutableStateOf(false) }
+        ViewToggleRow(
+            open = viewOpen,
             ink = ink,
             muted = muted,
-            onModeChange = { onModeChange(current, it) },
+            onToggle = { viewOpen = !viewOpen },
         )
+        androidx.compose.animation.AnimatedVisibility(visible = viewOpen) {
+            Column {
+                Spacer(Modifier.height(6.dp))
+                ShelfModeBar(
+                    mode = modes[current.name].toMode(),
+                    accent = accent,
+                    ink = ink,
+                    muted = muted,
+                    onModeChange = { onModeChange(current, it) },
+                )
+            }
+        }
 
         Spacer(Modifier.height(8.dp))
 
@@ -210,6 +223,7 @@ private fun ShelfPills(
             )
             Box(
                 modifier = Modifier
+                    .clickable { onSelect(shelf) }
                     .onSizeChanged { size ->
                         if (index < widths.size) widths[index] = size.width else widths.add(size.width)
                     }
@@ -311,6 +325,45 @@ private fun ShelfPill(
                 softWrap = false,
             )
         }
+    }
+}
+
+/** Collapsed by default: one row that opens the tile/cards/list switch. */
+@Composable
+private fun ViewToggleRow(
+    open: Boolean,
+    ink: Color,
+    muted: Color,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onToggle)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "VIEW",
+            color = muted,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = if (open) "HIDE" else "SHOW",
+            color = ink.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = if (open) " \u25B4" else " \u25BE",
+            color = ink.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+        )
     }
 }
 

@@ -1,5 +1,6 @@
 package com.androidharness.musicplayer.feature.home
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
@@ -165,6 +166,25 @@ fun HomeScreen(
     val neverPlayed by viewModel.neverPlayed.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val local by viewModel.local.collectAsStateWithLifecycle()
+
+    // Library covers plus a few on-device files, shuffled into one deck.
+    val fanCards = remember(fanTracks, local.tracks) {
+        val fromLibrary = fanTracks.map { track ->
+            FanCard(
+                art = viewModel.artworkFor(track),
+                local = false,
+                onClick = { viewModel.playAlbumFrom(track) },
+            )
+        }
+        val onDevice = local.tracks.shuffled().take(3).map { file ->
+            FanCard(
+                art = file.artworkUri?.let(Uri::parse),
+                local = true,
+                onClick = { viewModel.playLocalFrom(file.uri) },
+            )
+        }
+        (fromLibrary + onDevice).shuffled()
+    }
 
     val liked = remember(tracks) { tracks.filter { it.isFavorite } }
     val discoverPool = remember(neverPlayed, tracks) {
@@ -342,8 +362,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(26.dp))
 
                 AlbumFan(
-                    tracks = fanTracks,
-                    artworkFor = { viewModel.artworkFor(it) },
+                    cards = fanCards,
                     ink = ink,
                     accent = accent,
                     animate = animate,

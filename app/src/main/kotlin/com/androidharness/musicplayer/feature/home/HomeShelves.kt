@@ -68,6 +68,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.sp
+import com.androidharness.musicplayer.ui.theme.PillShape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -86,16 +90,22 @@ import kotlinx.coroutines.launch
  * Loose fan of covers with a springy float. Each card drifts on its own phase so the
  * hero keeps breathing without any pointer input.
  */
+/** One cover on the Home fan: a library album or a single on-device file. */
+data class FanCard(
+    val art: Uri?,
+    val local: Boolean,
+    val onClick: () -> Unit,
+)
+
 @Composable
 fun AlbumFan(
-    tracks: List<Track>,
-    artworkFor: (Track) -> Uri?,
+    cards: List<FanCard>,
     ink: Color,
     accent: Color,
     animate: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    if (tracks.isEmpty()) {
+    if (cards.isEmpty()) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -126,7 +136,7 @@ fun AlbumFan(
         return
     }
 
-    val count = tracks.size
+    val count = cards.size
     var index by remember { mutableIntStateOf(0) }
     val current = index % count
     val scope = rememberCoroutineScope()
@@ -203,7 +213,7 @@ fun AlbumFan(
         }
 
         repeat(visible) { slot ->
-            val track = tracks[(current + slot) % count]
+            val card = cards[(current + slot) % count]
             val angle = phase + slot * angleStep + dragTurn
             val depth = (cos(angle) + 1f) / 2f
             val scale = 0.70f + 0.30f * depth
@@ -227,21 +237,70 @@ fun AlbumFan(
                     .shadow(18.dp, shape)
                     .clip(shape)
                     .background(ink.copy(alpha = 0.16f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), shape),
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                    .clickable(onClick = card.onClick),
             ) {
                 AsyncImage(
-                    model = artworkFor(track),
+                    model = card.art,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().aspectRatio(1f),
                 )
-                SubsonicBadge(
-                    size = 24.dp,
-                    scrim = Color.Black.copy(alpha = 0.42f),
-                    modifier = Modifier.align(Alignment.BottomStart).padding(7.dp),
-                )
+                if (card.local) {
+                    LocalFanBadge(
+                        modifier = Modifier.align(Alignment.BottomStart).padding(7.dp),
+                    )
+                } else {
+                    SubsonicBadge(
+                        size = 24.dp,
+                        scrim = Color.Black.copy(alpha = 0.42f),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(7.dp),
+                    )
+                }
             }
         }
+    }
+}
+
+/** Phone glyph plus LOCAL, drawn to match the supplied badge artwork. */
+@Composable
+private fun LocalFanBadge(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .clip(PillShape)
+            .background(Color.Black.copy(alpha = 0.58f))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), PillShape)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Canvas(Modifier.size(9.dp)) {
+            val w = size.width
+            val h = size.height
+            drawRoundRect(
+                color = Color.White,
+                cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
+            )
+            drawRoundRect(
+                color = Color.Black,
+                topLeft = Offset(w * 0.16f, h * 0.14f),
+                size = Size(w * 0.68f, h * 0.62f),
+                cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+            )
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(w * 0.42f, h * 0.82f),
+                size = Size(w * 0.16f, h * 0.10f),
+                cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+            )
+        }
+        Text(
+            text = "LOCAL",
+            color = Color.White,
+            fontSize = 8.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 

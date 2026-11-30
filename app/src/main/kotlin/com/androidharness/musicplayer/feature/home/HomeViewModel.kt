@@ -202,6 +202,52 @@ class HomeViewModel @Inject constructor(
         play(stack.trackIds.mapNotNull { byId[it] }, shuffle = false)
     }
 
+    /**
+     * Fan tap on a library cover: start the album at its first song and play straight
+     * through, rather than dropping into the middle of it.
+     */
+    fun playAlbumFrom(track: Track) {
+        val album = tracks.value
+            .filter { candidate ->
+                if (track.albumId != null) {
+                    candidate.albumId == track.albumId
+                } else {
+                    candidate.album == track.album
+                }
+            }
+            .sortedWith(
+                compareBy({ it.discNumber ?: 1 }, { it.trackNumber ?: 0 })
+            )
+            .ifEmpty { listOf(track) }
+        play(album, shuffle = false)
+    }
+
+    /** Fan tap on a local cover: play the on-device queue from that file onwards. */
+    fun playLocalFrom(uri: String) {
+        val files = local.value.tracks
+        if (files.isEmpty()) return
+        val start = files.indexOfFirst { it.uri == uri }.takeIf { it >= 0 } ?: 0
+        val items = files.drop(start).map { file ->
+            MediaItem.Builder()
+                .setMediaId(file.uri)
+                .setUri(file.uri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(file.title)
+                        .setArtist(file.artist)
+                        .setAlbumTitle(file.album)
+                        .setArtworkUri(file.artworkUri?.let(Uri::parse))
+                        .setDurationMs(file.durationMs)
+                        .setIsPlayable(true)
+                        .setIsBrowsable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                        .build()
+                )
+                .build()
+        }
+        connection.play(items)
+    }
+
     /** Home shelf rows: play one album on tap, the whole shelf from its header. */
     fun playTrack(track: Track) {
         val library = tracks.value
