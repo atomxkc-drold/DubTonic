@@ -67,7 +67,10 @@ import com.androidharness.musicplayer.feature.player.PlayerViewModel
 import com.androidharness.musicplayer.ui.chrome.BrandMark
 import com.androidharness.musicplayer.ui.chrome.SectionLabel
 import com.androidharness.musicplayer.ui.chrome.SubsonicBrandHeader
+import com.androidharness.musicplayer.ui.chrome.BrandYellow
+import com.androidharness.musicplayer.ui.chrome.PillInk
 import com.androidharness.musicplayer.ui.icons.PlayerIcons
+import com.androidharness.musicplayer.ui.theme.PillShape
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.data.settings.HomeShelf
 import com.androidharness.musicplayer.data.settings.HomeShelfOrder
@@ -161,6 +164,7 @@ fun HomeScreen(
     val history by viewModel.history.collectAsStateWithLifecycle()
     val neverPlayed by viewModel.neverPlayed.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val local by viewModel.local.collectAsStateWithLifecycle()
 
     val liked = remember(tracks) { tracks.filter { it.isFavorite } }
     val discoverPool = remember(neverPlayed, tracks) {
@@ -327,12 +331,12 @@ fun HomeScreen(
 
                 CollectionCard(
                     trackCount = tracks.size,
-                    mixCount = stacks.size,
+                    playlistCount = playlists.size,
+                    localCount = local.total,
                     accent = accent,
                     ink = ink,
                     muted = muted,
                     onOpenLibrary = onOpenLibrary,
-                    onOpenPlaylists = onOpenPlaylists,
                 )
 
                 Spacer(Modifier.height(26.dp))
@@ -723,22 +727,21 @@ private fun EmptyHint(ink: Color, muted: Color, onOpenSettings: () -> Unit) {
 @Composable
 private fun CollectionCard(
     trackCount: Int,
-    mixCount: Int,
+    playlistCount: Int,
+    localCount: Int,
     accent: Color,
     ink: Color,
     muted: Color,
     onOpenLibrary: () -> Unit,
-    onOpenPlaylists: () -> Unit,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    val pillShape = RoundedCornerShape(50)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(ink.copy(alpha = 0.06f))
             .border(1.dp, ink.copy(alpha = 0.12f), shape)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -755,53 +758,91 @@ private fun CollectionCard(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(
                 text = "YOUR COLLECTION",
                 color = muted,
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
             )
-            Spacer(Modifier.height(3.dp))
+            // The rule under the heading.
+            Box(
+                Modifier
+                    .padding(top = 6.dp)
+                    .fillMaxWidth(0.72f)
+                    .height(1.dp)
+                    .background(ink.copy(alpha = 0.14f))
+            )
+            Spacer(Modifier.height(10.dp))
             Text(
-                text = "$trackCount songs · $mixCount mixes",
+                text = "Songs - $trackCount",
+                color = ink,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = "Playlist - $playlistCount",
                 color = ink,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.TextButton(
-                onClick = onOpenLibrary,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                    contentColor = ink,
-                ),
-                shape = pillShape,
-            ) {
-                Text(
-                    text = "BROWSE",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            androidx.compose.material3.TextButton(
-                onClick = onOpenPlaylists,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                    contentColor = accent,
-                ),
-                shape = pillShape,
-            ) {
-                Text(
-                    text = "PLAYLISTS",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
+
+        Spacer(Modifier.width(10.dp))
+
+        CollectionPill(
+            label = "LOCAL",
+            count = localCount,
+            background = Color.Transparent,
+            contentColor = ink,
+            borderColor = ink.copy(alpha = 0.24f),
+            onClick = onOpenLibrary,
+        )
+
+        Spacer(Modifier.width(8.dp))
+
+        CollectionPill(
+            label = "SUBSONIC",
+            count = trackCount,
+            background = BrandYellow,
+            contentColor = PillInk,
+            borderColor = Color.Transparent,
+            onClick = onOpenLibrary,
+        )
+    }
+}
+
+/** Two-line pill: the source name over its song count. */
+@Composable
+private fun CollectionPill(
+    label: String,
+    count: Int,
+    background: Color,
+    contentColor: Color,
+    borderColor: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(PillShape)
+            .background(background)
+            .border(1.dp, borderColor, PillShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = label,
+            color = contentColor,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = if (count == 1) "1 song" else "$count songs",
+            color = contentColor.copy(alpha = 0.82f),
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 

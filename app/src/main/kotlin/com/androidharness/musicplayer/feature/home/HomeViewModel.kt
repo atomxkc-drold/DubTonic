@@ -8,6 +8,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.androidharness.musicplayer.core.model.Playlist
 import com.androidharness.musicplayer.core.model.Track
+import com.androidharness.musicplayer.data.local.LocalLibraryRepository
+import com.androidharness.musicplayer.data.local.LocalLibraryState
 import com.androidharness.musicplayer.data.remote.SubsonicCredentialsStore
 import com.androidharness.musicplayer.data.remote.SubsonicSession
 import com.androidharness.musicplayer.data.remote.SubsonicUrls
@@ -58,6 +60,7 @@ class HomeViewModel @Inject constructor(
     private val paletteRepository: AlbumPaletteRepository,
     private val settingsRepository: SettingsRepository,
     credentials: SubsonicCredentialsStore,
+    localLibrary: LocalLibraryRepository,
 ) : ViewModel() {
 
     /** Signed-in Subsonic user, used by the brand header and the yellow name pill. */
@@ -115,8 +118,18 @@ class HomeViewModel @Inject constructor(
         .mapLatest { uri -> paletteRepository.colorsFor(uri) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlbumColors())
 
+    /** On-device files, so Home can show the local side of the collection. */
+    val local: StateFlow<LocalLibraryState> = localLibrary.state
+
     init {
         connection.connect()
+        // The scan result lives in memory: after a cold start the count would read zero
+        // until a folder action, so pull it once when grants already exist.
+        viewModelScope.launch {
+            if (local.value.folders.isNotEmpty() && local.value.tracks.isEmpty()) {
+                localLibrary.rescan()
+            }
+        }
     }
 
     private fun clockTicks(): Flow<HomeClock> = flow {
