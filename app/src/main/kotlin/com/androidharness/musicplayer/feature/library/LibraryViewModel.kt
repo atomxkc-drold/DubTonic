@@ -4,17 +4,20 @@ import android.net.Uri
 import androidx.compose.ui.graphics.Color
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.lifecycle.viewModelScope
 import com.androidharness.musicplayer.core.model.Album
 import com.androidharness.musicplayer.core.model.Artist
 import com.androidharness.musicplayer.core.model.DownloadProgress
 import com.androidharness.musicplayer.core.model.Playlist
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.core.result.AppResult
+import com.androidharness.musicplayer.data.local.LocalLibraryRepository
+import com.androidharness.musicplayer.data.local.LocalLibraryState
 import com.androidharness.musicplayer.data.remote.SubsonicUrls
 import com.androidharness.musicplayer.domain.repository.MusicRepository
+import com.androidharness.musicplayer.domain.repository.SettingsRepository
 import com.androidharness.musicplayer.feature.player.PlaybackConnection
 import com.androidharness.musicplayer.ui.image.AlbumPaletteRepository
 import com.androidharness.musicplayer.ui.image.AppImageLoader
@@ -55,6 +58,9 @@ enum class LibraryFilter {
     ALL,
     FAVORITES,
     DOWNLOADED,
+
+    /** On-device files from the folders picked in Settings. */
+    LOCAL,
 }
 
 sealed interface LibraryIntent {
@@ -65,6 +71,7 @@ sealed interface LibraryIntent {
     data class Download(val trackId: String) : LibraryIntent
     data class RemoveDownload(val trackId: String) : LibraryIntent
     data class FilterChanged(val filter: LibraryFilter) : LibraryIntent
+    data class PlayLocal(val index: Int) : LibraryIntent
     data class SectionChanged(val section: LibrarySection) : LibraryIntent
     data class TrackSortChanged(val sort: TrackSort) : LibraryIntent
     data class PlayAlbum(val albumId: String) : LibraryIntent
@@ -98,7 +105,12 @@ class LibraryViewModel @Inject constructor(
     private val connection: PlaybackConnection,
     private val imageLoader: AppImageLoader,
     private val paletteRepository: AlbumPaletteRepository,
+    private val localLibrary: LocalLibraryRepository,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
+
+    /** Files found in the folders the user granted through the system picker. */
+    val local: StateFlow<LocalLibraryState> = localLibrary.state
 
     private val query = MutableStateFlow("")
     private val syncing = MutableStateFlow(false)
@@ -186,7 +198,15 @@ class LibraryViewModel @Inject constructor(
                 }
             is LibraryIntent.Download -> download(intent.trackId)
             is LibraryIntent.RemoveDownload -> removeDownload(intent.trackId)
-            is LibraryIntent.FilterChanged -> filter.value = intent.filter
+            is LibraryIntent.FilterChanged -> {
+                filter.value = intent.filter
+                viewModelScope.launch {
+                    settingsRepository.update {
+                        it.copy(ui = it.ui.copy(libraryFilter = intent.filter.name))
+                    }
+                }
+            }
+            is LibraryIntent.PlayLocal -> playLocal(intent.index)
             is LibraryIntent.SectionChanged -> section.value = intent.section
             is LibraryIntent.TrackSortChanged -> trackSort.value = intent.sort
             is LibraryIntent.PlayAlbum -> playAlbum(intent.albumId)
@@ -205,6 +225,8 @@ class LibraryViewModel @Inject constructor(
                 LibraryFilter.ALL -> true
                 LibraryFilter.FAVORITES -> track.isFavorite
                 LibraryFilter.DOWNLOADED -> track.isDownloaded
+                // On-device files are drawn from the local library, not from Room.
+                LibraryFilter.LOCAL -> false
             }
         }
         val q = control.query.trim()
@@ -240,6 +262,41 @@ class LibraryViewModel @Inject constructor(
             trackSort = control.sort,
             artistCount = library.artists.size,
         )
+    }
+
+    init {
+        viewModelScope.launch {
+            val saved = settingsRepository.settings.first().ui.libraryFilter
+            filter.value = runCatching { LibraryFilter.valueOf(saved) }
+                .getOrDefault(LibraryFilter.ALL)
+            if (local.value.tracks.isEmpty() && local.value.folders.isNotEmpty()) {
+                localLibrary.rescan()
+            }
+        }
+    }
+
+    /** Plays the on-device list from [index] onwards, straight from the granted folders. */
+    private fun playLocal(index: Int) {
+        val items = local.value.tracks.map { track ->
+            MediaItem.Builder()
+                .setMediaId(track.uri)
+                .setUri(track.uri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(track.title)
+                        .setArtist(track.artist)
+                        .setAlbumTitle(track.album)
+                        .setArtworkUri(track.artworkUri?.let(Uri::parse))
+                        .setDurationMs(track.durationMs)
+                        .setIsPlayable(true)
+                        .setIsBrowsable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                        .build()
+                )
+                .build()
+        }
+        if (items.isEmpty()) return
+        connection.play(items, index.coerceIn(0, items.lastIndex))
     }
 
     private fun play(index: Int) {

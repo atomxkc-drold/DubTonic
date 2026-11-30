@@ -3,6 +3,8 @@ package com.androidharness.musicplayer.feature.player
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.androidharness.musicplayer.core.model.Track
+import com.androidharness.musicplayer.data.local.LocalLibraryRepository
+import com.androidharness.musicplayer.data.local.LocalTrack
 import com.androidharness.musicplayer.data.remote.SubsonicCredentialsStore
 import com.androidharness.musicplayer.data.remote.SubsonicSession
 import com.androidharness.musicplayer.data.settings.AppSettings
@@ -35,6 +37,7 @@ class PlayerViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val audioLevelTap: AudioLevelTap,
     credentials: SubsonicCredentialsStore,
+    localLibrary: LocalLibraryRepository,
 ) : ViewModel() {
 
     val session: StateFlow<SubsonicSession?> = credentials.session
@@ -56,6 +59,13 @@ class PlayerViewModel @Inject constructor(
     val uiSettings: StateFlow<UiSettings> = settingsRepository.settings
         .map { it.ui }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiSettings())
+
+    /** Present when the current item is an on-device file. */
+    val localTrack: StateFlow<LocalTrack?> = connection.state
+        .map { it.trackId }
+        .distinctUntilChanged()
+        .map { id -> localLibrary.trackByUri(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val details: StateFlow<Track?> = connection.state
         .map { it.trackId }

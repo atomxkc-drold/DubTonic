@@ -460,7 +460,6 @@ internal val HomeShelf.title: String
     get() = when (this) {
         HomeShelf.HISTORY -> "Recently played"
         HomeShelf.FAVORITES -> "Liked music"
-        HomeShelf.TOP10 -> "Top 10"
         HomeShelf.PLAYLISTS -> "Playlists"
         HomeShelf.DISCOVER -> "Discover"
     }
@@ -469,7 +468,6 @@ internal val HomeShelf.blurb: String
     get() = when (this) {
         HomeShelf.HISTORY -> "Newest first, straight from your plays"
         HomeShelf.FAVORITES -> "Everything you starred on the server"
-        HomeShelf.TOP10 -> "The songs you start most"
         HomeShelf.PLAYLISTS -> "Yours, plus mixes built from this library"
         HomeShelf.DISCOVER -> "Never played yet"
     }
@@ -499,7 +497,6 @@ private val HomeShelf.emptyLine: String
     get() = when (this) {
         HomeShelf.HISTORY -> "Nothing played yet. Start a song and it lands here."
         HomeShelf.FAVORITES -> "No liked songs yet. Star a track in the player."
-        HomeShelf.TOP10 -> "No plays recorded yet."
         HomeShelf.PLAYLISTS -> "No playlists on the server yet."
         HomeShelf.DISCOVER -> "Everything in the library has been played."
     }

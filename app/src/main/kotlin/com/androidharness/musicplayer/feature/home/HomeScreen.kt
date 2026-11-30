@@ -159,7 +159,6 @@ fun HomeScreen(
     var shelf by rememberSaveable { mutableStateOf(HomeShelf.HISTORY.name) }
     val activeShelf = shelfOrder.firstOrNull { it.name == shelf } ?: shelfOrder.first()
     val history by viewModel.history.collectAsStateWithLifecycle()
-    val topPlayed by viewModel.topPlayed.collectAsStateWithLifecycle()
     val neverPlayed by viewModel.neverPlayed.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
 
@@ -200,9 +199,6 @@ fun HomeScreen(
         when (target) {
             HomeShelf.HISTORY -> trackItems(history)
             HomeShelf.FAVORITES -> trackItems(liked)
-            HomeShelf.TOP10 -> trackItems(topPlayed).mapIndexed { index, item ->
-                item.copy(badge = "${index + 1}")
-            }
             HomeShelf.PLAYLISTS -> shelfPlaylists
             HomeShelf.DISCOVER -> trackItems(discoverPool)
         }

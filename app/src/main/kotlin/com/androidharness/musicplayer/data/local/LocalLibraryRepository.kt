@@ -3,12 +3,14 @@ package com.androidharness.musicplayer.data.local
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.androidharness.musicplayer.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +29,11 @@ data class LocalTrack(
     val codec: String,
     val durationMs: Long,
     val sizeBytes: Long,
+    val bitrateKbps: Int? = null,
+    val sampleRateHz: Int? = null,
+    val bitsPerSample: Int? = null,
+    /** Embedded cover art, copied once into the app cache and exposed as a file URI. */
+    val artworkUri: String? = null,
 )
 
 data class LocalFolder(val uri: String, val name: String)
@@ -155,6 +162,10 @@ class LocalLibraryRepository @Inject constructor(
         var artist = ""
         var album = ""
         var duration = 0L
+        var bitrate: Int? = null
+        var sampleRate: Int? = null
+        var bits: Int? = null
+        var artwork: String? = null
 
         runCatching {
             MediaMetadataRetriever().use { retriever ->
@@ -168,6 +179,18 @@ class LocalLibraryRepository @Inject constructor(
                 duration = retriever
                     .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull() ?: 0L
+                bitrate = retriever
+                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                    ?.toIntOrNull()?.div(1000)?.takeIf { it > 0 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    sampleRate = retriever
+                        .extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
+                        ?.toIntOrNull()?.takeIf { it > 0 }
+                    bits = retriever
+                        .extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)
+                        ?.toIntOrNull()?.takeIf { it > 0 }
+                }
+                artwork = cacheArtwork(retriever.embeddedPicture, uri)
             }
         }
 
@@ -179,8 +202,24 @@ class LocalLibraryRepository @Inject constructor(
             codec = codecLabel(extension),
             durationMs = duration,
             sizeBytes = sizeBytes.coerceAtLeast(0L),
+            bitrateKbps = bitrate,
+            sampleRateHz = sampleRate,
+            bitsPerSample = bits,
+            artworkUri = artwork,
         )
     }
+
+    /** Embedded art is written once to the cache, so the list can draw it like a cover URL. */
+    private fun cacheArtwork(bytes: ByteArray?, uri: Uri): String? {
+        if (bytes == null || bytes.isEmpty()) return null
+        return runCatching {
+            val file = File(artworkDir(), "${uri.toString().hashCode()}.img")
+            if (!file.exists() || file.length() == 0L) file.writeBytes(bytes)
+            Uri.fromFile(file).toString()
+        }.getOrNull()
+    }
+
+    private fun artworkDir(): File = File(context.cacheDir, "local-artwork").apply { mkdirs() }
 
     private fun labelFor(treeUri: String): String {
         val uri = runCatching { Uri.parse(treeUri) }.getOrNull() ?: return treeUri
@@ -189,6 +228,9 @@ class LocalLibraryRepository @Inject constructor(
             ?: documentId?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
         return if (tail.isNullOrBlank()) "Device folder" else tail
     }
+
+    fun trackByUri(uri: String): LocalTrack? =
+        _state.value.tracks.firstOrNull { it.uri == uri }
 
     /** Reads the persisted grants without triggering a scan. */
     suspend fun refreshFolders() {

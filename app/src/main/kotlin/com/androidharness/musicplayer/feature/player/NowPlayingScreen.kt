@@ -84,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import androidx.media3.common.Player
 import com.androidharness.musicplayer.core.model.Track
+import com.androidharness.musicplayer.data.local.LocalTrack
 import com.androidharness.musicplayer.data.settings.AudioCodec
 import com.androidharness.musicplayer.data.settings.CodecDisplayMode
 import com.androidharness.musicplayer.playback.audio.AudioLevelTap
@@ -124,6 +125,7 @@ fun NowPlayingScreen(
     val uiSettings by viewModel.uiSettings.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
     val track = details?.takeIf { it.id == playback.trackId }
+    val localTrack by viewModel.localTrack.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
     var showTechInfo by remember { mutableStateOf(false) }
     // Artwork size is a user choice in the overflow menu.
@@ -194,21 +196,12 @@ fun NowPlayingScreen(
                     .padding(horizontal = 24.dp, vertical = 10.dp),
             ) {
 
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextPill(
-                    text = playback.title.ifBlank { "Nothing playing" },
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                TechInfoButton(enabled = track != null) { showTechInfo = true }
-            }
+            TextPill(
+                text = playback.title.ifBlank { "Nothing playing" },
+                fontSize = 23.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+            )
 
             Spacer(Modifier.height(8.dp))
 
@@ -221,15 +214,25 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            if (track != null) {
-                QualityLine(track, accent, uiSettings.codecDisplayMode)
-            } else if (playback.trackId.startsWith("content://")) {
-                // A file from the on-device folder picker: no Subsonic metadata to show.
-                TextPill(
-                    text = "LOCAL",
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.78f),
-                )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) {
+                    when {
+                        track != null -> QualityLine(track, accent, uiSettings.codecDisplayMode)
+                        localTrack != null -> LocalQualityLine(localTrack!!)
+                        playback.trackId.startsWith("content://") -> TextPill(
+                            text = "LOCAL",
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.78f),
+                        )
+                    }
+                }
+                TechInfoButton(enabled = track != null || localTrack != null) {
+                    showTechInfo = true
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -416,7 +419,11 @@ fun NowPlayingScreen(
         }
 
         if (showTechInfo) {
-            TrackTechDialog(track = track, onDismiss = { showTechInfo = false })
+            if (track != null) {
+                TrackTechDialog(track = track, onDismiss = { showTechInfo = false })
+            } else {
+                localTrack?.let { LocalTechDialog(it) { showTechInfo = false } }
+            }
         }
 
         // The cover owns the top edge, so the back arrow floats over the artwork.
@@ -905,6 +912,92 @@ private fun cellularCodecLabel(codec: AudioCodec): String = when (codec) {
     AudioCodec.AAC -> "AAC"
     AudioCodec.OPUS -> "Opus"
     AudioCodec.FLAC -> "FLAC"
+}
+
+
+/** `LOCAL` badge followed by the file's own stream facts, e.g. FLAC · 48 kHz · 16 bit. */
+@Composable
+private fun LocalQualityLine(local: LocalTrack) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextPill(
+            text = "LOCAL",
+            fontSize = 11.sp,
+            color = Color.White.copy(alpha = 0.78f),
+        )
+        Text(
+            text = localQualityText(local),
+            color = Color.White.copy(alpha = 0.6f),
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+private fun localQualityText(local: LocalTrack): String = buildList {
+    add(local.codec)
+    local.sampleRateHz?.let { add(sampleRateLabel(it)) }
+    local.bitsPerSample?.let { add("$it bit") }
+    local.bitrateKbps?.let { add("$it kbps") }
+}.joinToString(" · ")
+
+@Composable
+private fun LocalTechDialog(local: LocalTrack, onDismiss: () -> Unit) {
+    val rows = buildList {
+        add("Format" to local.codec)
+        local.bitrateKbps?.let { add("Bitrate" to "$it kbps") }
+        local.sampleRateHz?.let { add("Sample rate" to sampleRateLabel(it)) }
+        local.bitsPerSample?.let { add("Bit depth" to "$it bit") }
+        add("Source" to "On this device")
+        add("Size" to "${local.sizeBytes / (1024 * 1024)} MB")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MenuBackground,
+        titleContentColor = Color.White,
+        textContentColor = Color.White.copy(alpha = 0.8f),
+        title = {
+            Column {
+                Text(local.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = listOf(local.artist, local.album).filter { it.isNotBlank() }
+                        .joinToString(" · ").ifBlank { "On this device" },
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.6f),
+                )
+            }
+        },
+        text = {
+            Column {
+                rows.forEach { (label, value) ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                        Text(
+                            value,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color.White.copy(alpha = 0.9f),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = Color.White.copy(alpha = 0.85f))
+            }
+        },
+    )
 }
 
 /** Technical read-out for the current track. */

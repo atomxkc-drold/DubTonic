@@ -80,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.androidharness.musicplayer.ui.motion.motionBlurScroll
 import coil3.compose.AsyncImage
 import com.androidharness.musicplayer.feature.player.AudioQuality
+import com.androidharness.musicplayer.data.local.LocalTrack
 import com.androidharness.musicplayer.feature.player.CodecQualityBadge
 import com.androidharness.musicplayer.feature.player.MiniPlayer
 import com.androidharness.musicplayer.feature.player.PlayerViewModel
@@ -154,6 +155,7 @@ fun LibraryScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val local by viewModel.local.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val colors by playerViewModel.colors.collectAsStateWithLifecycle()
     val ui by playerViewModel.uiSettings.collectAsStateWithLifecycle()
@@ -278,6 +280,15 @@ fun LibraryScreen(
                                 )
                             },
                         )
+                        FilterChipPill(
+                            label = "Local",
+                            selected = state.filter == LibraryFilter.LOCAL,
+                            onClick = {
+                                viewModel.onIntent(
+                                    LibraryIntent.FilterChanged(LibraryFilter.LOCAL)
+                                )
+                            },
+                        )
                     }
                 }
 
@@ -299,7 +310,13 @@ fun LibraryScreen(
                 Spacer(Modifier.height(12.dp))
 
                 when (state.section) {
-                    LibrarySection.TRACKS -> TracksContent(
+                    LibrarySection.TRACKS -> if (state.filter == LibraryFilter.LOCAL) {
+                        LocalTracksContent(
+                            tracks = local.tracks,
+                            scanning = local.scanning,
+                            onPlay = { index -> viewModel.onIntent(LibraryIntent.PlayLocal(index)) },
+                        )
+                    } else TracksContent(
                         state = state,
                         motion = motion,
                         colorFor = viewModel::colorFor,
@@ -339,6 +356,122 @@ private fun LibraryUiState.subtitle(): String = when (section) {
     LibrarySection.ARTISTS -> "${artists.size} artists"
     LibrarySection.PLAYLISTS -> "${playlists.size} playlists"
 }
+
+
+/**
+ * On-device files from the folders granted in Settings. Same row rhythm as the Subsonic
+ * list, with the embedded cover and the file's own stream facts.
+ */
+@Composable
+private fun ColumnScope.LocalTracksContent(
+    tracks: List<LocalTrack>,
+    scanning: Boolean,
+    onPlay: (Int) -> Unit,
+) {
+    if (scanning && tracks.isEmpty()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = AccentTeal,
+                strokeWidth = 2.dp,
+            )
+            Text(
+                text = "Reading on-device files…",
+                color = InkText.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        return
+    }
+
+    if (tracks.isEmpty()) {
+        Text(
+            text = "No local files yet. Add a folder in Settings → Local files.",
+            color = InkText.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(vertical = 24.dp),
+        )
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.weight(1f),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        itemsIndexed(items = tracks, key = { _, track -> track.uri }) { index, track ->
+            val shape = PillShape
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(PillBase)
+                    .border(1.dp, InkText.copy(alpha = 0.10f), shape)
+                    .clickable { onPlay(index) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(
+                    model = track.artworkUri,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+                )
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(
+                        text = track.title,
+                        color = InkText,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            track.artist.takeIf { it.isNotBlank() },
+                            track.album.takeIf { it.isNotBlank() },
+                        ).joinToString(" · ").ifBlank { "On this device" },
+                        color = InkText.copy(alpha = 0.62f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = localQualityLine(track),
+                        color = InkText.copy(alpha = 0.55f),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = "LOCAL",
+                    color = AccentTeal,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .clip(PillShape)
+                        .background(AccentTeal.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+    }
+}
+
+/** `FLAC · 48 kHz · 16 bit · 900 kbps`, skipping whatever the file does not report. */
+internal fun localQualityLine(track: LocalTrack): String = buildList {
+    add(track.codec)
+    track.sampleRateHz?.let { rate ->
+        add(if (rate % 1000 == 0) "${rate / 1000} kHz" else "${(rate / 100.0).toInt() / 10.0} kHz")
+    }
+    track.bitsPerSample?.let { add("$it bit") }
+    track.bitrateKbps?.let { add("$it kbps") }
+}.joinToString(" · ")
 
 @Composable
 private fun ColumnScope.TracksContent(

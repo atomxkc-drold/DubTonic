@@ -169,6 +169,8 @@ data class UiSettings(
     val codecDisplayMode: CodecDisplayMode = CodecDisplayMode.RAW_CONTAINER,
     /** Margins around the Now Playing artwork: 0 small, 1 medium, 2 large. */
     val nowPlayingArtSize: Int = 1,
+    /** Last library filter chip the user picked: ALL, FAVORITES, DOWNLOADED or LOCAL. */
+    val libraryFilter: String = "ALL",
     /** Drives the live spectrum. Off skips the per-buffer analysis in the audio chain. */
     val visualizerEnabled: Boolean = true,
     /** Seed of the last Sonic Flow queue, so the arc reopens where the user left it. */
@@ -176,7 +178,7 @@ data class UiSettings(
 )
 
 /** The shelves a user can swipe through on Home, in place of the mood launchpad. */
-enum class HomeShelf { HISTORY, FAVORITES, TOP10, PLAYLISTS, DISCOVER }
+enum class HomeShelf { HISTORY, FAVORITES, PLAYLISTS, DISCOVER }
 
 object HomeShelfOrder {
     val Default: List<String> = HomeShelf.entries.map { it.name }
