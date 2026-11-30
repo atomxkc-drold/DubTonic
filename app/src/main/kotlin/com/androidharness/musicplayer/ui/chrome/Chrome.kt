@@ -475,20 +475,16 @@ fun SubsonicBrandHeader(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!username.isNullOrBlank()) {
-            IdentityAvatar(name = username)
-            Spacer(Modifier.width(8.dp))
-        }
-        SubsonicBadge(size = 38.dp)
-        Spacer(Modifier.width(10.dp))
+        SubsonicBadge(size = 42.dp)
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BrandMark(size = 20.dp)
-                Spacer(Modifier.width(7.dp))
+                BrandMark(size = 26.dp)
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "DubTonic",
                     color = chrome.ink,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
             }

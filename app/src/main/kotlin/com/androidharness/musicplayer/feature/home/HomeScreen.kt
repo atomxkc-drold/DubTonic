@@ -356,7 +356,14 @@ fun HomeScreen(
                     accent = accent,
                     ink = ink,
                     muted = muted,
-                    onOpenLibrary = onOpenLibrary,
+                    onOpenLibrary = {
+                        viewModel.setLibraryFilter("ALL")
+                        onOpenLibrary()
+                    },
+                    onOpenLocalLibrary = {
+                        viewModel.setLibraryFilter("LOCAL")
+                        onOpenLibrary()
+                    },
                 )
 
                 Spacer(Modifier.height(26.dp))
@@ -752,6 +759,7 @@ private fun CollectionCard(
     ink: Color,
     muted: Color,
     onOpenLibrary: () -> Unit,
+    onOpenLocalLibrary: () -> Unit,
 ) {
     val shape = RoundedCornerShape(22.dp)
     Row(
@@ -795,7 +803,8 @@ private fun CollectionCard(
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Songs - $trackCount",
+                // Everything the app can play: the server library plus the folders on disk.
+                text = "Songs - ${trackCount + localCount}",
                 color = ink,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -814,7 +823,7 @@ private fun CollectionCard(
             background = Color.Transparent,
             contentColor = ink,
             borderColor = ink.copy(alpha = 0.24f),
-            onClick = onOpenLibrary,
+            onClick = onOpenLocalLibrary,
         )
 
         Spacer(Modifier.width(8.dp))

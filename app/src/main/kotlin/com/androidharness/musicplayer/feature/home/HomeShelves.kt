@@ -893,11 +893,17 @@ fun NowPlayingStrip(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                SubsonicBadge(
-                    size = 18.dp,
-                    scrim = Color.Black.copy(alpha = 0.42f),
-                    modifier = Modifier.align(Alignment.BottomStart).padding(2.dp),
-                )
+                if (playback.trackId.startsWith("content://")) {
+                    LocalFanBadge(
+                        modifier = Modifier.align(Alignment.BottomStart).padding(2.dp),
+                    )
+                } else {
+                    SubsonicBadge(
+                        size = 18.dp,
+                        scrim = Color.Black.copy(alpha = 0.42f),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(2.dp),
+                    )
+                }
             }
             Column(
                 modifier = Modifier

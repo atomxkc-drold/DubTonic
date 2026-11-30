@@ -274,6 +274,13 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Writes the library filter so the Library opens on that chip. */
+    fun setLibraryFilter(filter: String) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(ui = it.ui.copy(libraryFilter = filter)) }
+        }
+    }
+
     /** Pill order and per-shelf view mode are user preferences, saved as they change. */
     fun setHomeShelfOrder(order: List<String>) {
         viewModelScope.launch { settingsRepository.update { it.copy(ui = it.ui.copy(homeShelfOrder = order)) } }
