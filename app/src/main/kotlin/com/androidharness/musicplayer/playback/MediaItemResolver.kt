@@ -21,6 +21,12 @@ class MediaItemResolver @Inject constructor(
      * and streaming details follow the current network profile.
      */
     suspend fun toPlayable(items: List<MediaItem>): List<MediaItem> = items.mapNotNull { item ->
+        // Files from the on-device folder picker are already playable: they carry a content
+        // or file URI and must never go through a Subsonic lookup.
+        val direct = item.localConfiguration?.uri
+        if (direct != null && (direct.scheme == "content" || direct.scheme == "file")) {
+            return@mapNotNull item
+        }
         val track = repository.track(item.mediaId) ?: return@mapNotNull null
         when (val uri = repository.playableUri(track)) {
             is AppResult.Success -> item.buildUpon().setUri(uri.value).build()

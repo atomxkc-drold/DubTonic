@@ -1,7 +1,13 @@
 package com.androidharness.musicplayer.feature.settings
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import com.androidharness.musicplayer.data.local.LocalLibraryRepository
+import com.androidharness.musicplayer.data.local.LocalLibraryState
+import com.androidharness.musicplayer.feature.player.PlaybackConnection
 import com.androidharness.musicplayer.data.remote.SubsonicApi
 import com.androidharness.musicplayer.data.remote.SubsonicAuth
 import com.androidharness.musicplayer.data.remote.SubsonicCredentialsStore
@@ -49,6 +55,8 @@ class SettingsViewModel @Inject constructor(
     private val api: SubsonicApi,
     private val urls: SubsonicUrls,
     private val syncScheduler: SyncScheduler,
+    private val localLibrary: LocalLibraryRepository,
+    private val connection: PlaybackConnection,
 ) : ViewModel() {
 
     private val server = MutableStateFlow(
@@ -333,6 +341,45 @@ class SettingsViewModel @Inject constructor(
                 TranscodeProfile(enabled = true, codec = AudioCodec.FLAC, maxBitrateKbps = 1_411)
             }
         ))
+    }
+
+    val local: StateFlow<LocalLibraryState> = localLibrary.state
+
+    fun addLocalFolder(uri: Uri) = viewModelScope.launch { localLibrary.addFolder(uri) }
+
+    fun removeLocalFolder(uri: String) = viewModelScope.launch {
+        localLibrary.removeFolder(uri)
+    }
+
+    fun rescanLocal() = viewModelScope.launch { localLibrary.rescan() }
+
+    /** Plays every scanned file, or just one codec group, through the session player. */
+    fun playLocal(codec: String? = null) {
+        val tracks = local.value.tracks.filter { codec == null || it.codec == codec }
+        if (tracks.isEmpty()) return
+        connection.play(
+            tracks.map { track ->
+                MediaItem.Builder()
+                    .setMediaId(track.uri)
+                    .setUri(track.uri)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.artist)
+                            .setAlbumTitle(track.album)
+                            .setDurationMs(track.durationMs)
+                            .setIsPlayable(true)
+                            .setIsBrowsable(false)
+                            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                            .build()
+                    )
+                    .build()
+            }
+        )
+    }
+
+    init {
+        viewModelScope.launch { localLibrary.refreshFolders() }
     }
 
     private fun update(transform: (AppSettings) -> AppSettings) {

@@ -11,6 +11,8 @@ data class AppSettings(
     val library: LibrarySettings = LibrarySettings(),
     val cache: CacheSettings = CacheSettings(),
     val network: NetworkSettings = NetworkSettings(),
+    /** SAF tree URIs the user picked for on-device playback, newest last. */
+    val localFolders: List<String> = emptyList(),
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION: Int = 5

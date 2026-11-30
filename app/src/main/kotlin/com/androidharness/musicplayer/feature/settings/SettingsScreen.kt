@@ -1,6 +1,9 @@
 package com.androidharness.musicplayer.feature.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,13 +15,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,10 +47,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.androidharness.musicplayer.ui.motion.motionBlurScroll
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.androidharness.musicplayer.data.local.LocalLibraryState
 import com.androidharness.musicplayer.data.settings.AudioCodec
 import com.androidharness.musicplayer.data.settings.CodecDisplayMode
 import com.androidharness.musicplayer.data.settings.TimeMachineMotion
@@ -62,6 +73,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val local by viewModel.local.collectAsStateWithLifecycle()
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { picked -> if (picked != null) viewModel.addLocalFolder(picked) }
     val settings = state.settings
 
     ChromeTheme {
@@ -121,7 +136,29 @@ fun SettingsScreen(
                     )
                 }
 
-                item { SectionLabel("02", "APPEARANCE", "LIVE") }
+                item {
+                    SectionLabel(
+                        "02",
+                        "LOCAL FILES",
+                        when {
+                            local.scanning -> "SCANNING"
+                            local.total > 0 -> "${local.total} SONGS"
+                            else -> "NOT SET"
+                        },
+                    )
+                }
+                item {
+                    LocalFilesCard(
+                        local = local,
+                        onAddFolder = { folderPicker.launch(null) },
+                        onRemoveFolder = viewModel::removeLocalFolder,
+                        onRescan = viewModel::rescanLocal,
+                        onPlayAll = { viewModel.playLocal() },
+                        onPlayCodec = { codec -> viewModel.playLocal(codec) },
+                    )
+                }
+
+                item { SectionLabel("03", "APPEARANCE", "LIVE") }
                 item {
                     ChromePanel {
                         SliderRow(
@@ -217,7 +254,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item { SectionLabel("03", "PLAYBACK", "BUFFERING") }
+                item { SectionLabel("04", "PLAYBACK", "BUFFERING") }
                 item {
                     ChromePanel {
                         SliderRow(
@@ -281,7 +318,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item { SectionLabel("04", "AUDIO", "DSP") }
+                item { SectionLabel("05", "AUDIO", "DSP") }
                 item {
                     ChromePanel {
                         SwitchRow(
@@ -319,7 +356,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item { SectionLabel("05", "LIBRARY AND CACHE", "${settings.library.syncIntervalMinutes} MIN") }
+                item { SectionLabel("06", "LIBRARY AND CACHE", "${settings.library.syncIntervalMinutes} MIN") }
                 item {
                     ChromePanel {
                         SliderRow(
@@ -368,7 +405,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item { SectionLabel("06", "NETWORK", "STREAMING") }
+                item { SectionLabel("07", "NETWORK", "STREAMING") }
                 item {
                     ChromePanel {
                         SwitchRow(
@@ -423,7 +460,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item { SectionLabel("07", "CODEC & QUALITY BADGE", "DISPLAY") }
+                item { SectionLabel("08", "CODEC & QUALITY BADGE", "DISPLAY") }
                 item {
                     ChromePanel {
                         Text(
@@ -562,6 +599,149 @@ private fun ServerCard(
                         ) {
                             Text("Dismiss")
                         }
+        }
+    }
+}
+
+
+/**
+ * Folders granted through the system picker. The card shows what was found per container
+ * and total, with an indeterminate bar while the trees are being walked.
+ */
+@Composable
+private fun LocalFilesCard(
+    local: LocalLibraryState,
+    onAddFolder: () -> Unit,
+    onRemoveFolder: (String) -> Unit,
+    onRescan: () -> Unit,
+    onPlayAll: () -> Unit,
+    onPlayCodec: (String) -> Unit,
+) {
+    val chrome = LocalChrome.current
+    ChromePanel {
+        if (local.folders.isEmpty()) {
+            Text(
+                text = "Play files stored on this phone. Pick a folder and DubTonic plays it " +
+                    "straight from storage — FLAC, MP3, M4A, ALAC, WAV, OGG and anything else " +
+                    "the device can decode.",
+                color = chrome.muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        local.folders.forEach { folder ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = folder.name,
+                    color = chrome.ink,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { onRemoveFolder(folder.uri) },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Remove ${folder.name}",
+                        tint = chrome.muted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = onAddFolder,
+                shape = PillShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = chrome.accent,
+                    contentColor = chrome.accentInk,
+                ),
+            ) {
+                Text(if (local.folders.isEmpty()) "Add folder" else "Add another")
+            }
+            if (local.folders.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onRescan,
+                    shape = PillShape,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = chrome.ink),
+                ) {
+                    Text("Rescan")
+                }
+            }
+            if (local.total > 0) {
+                OutlinedButton(
+                    onClick = onPlayAll,
+                    shape = PillShape,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = chrome.ink),
+                ) {
+                    Text("Play all")
+                }
+            }
+        }
+
+        when {
+            local.scanning -> {
+                Spacer(Modifier.height(14.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = chrome.accent,
+                    trackColor = chrome.ink.copy(alpha = 0.12f),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Loading songs… ${local.found} found",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+
+            local.total > 0 -> {
+                Spacer(Modifier.height(12.dp))
+                local.byCodec.forEach { (codec, count) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPlayCodec(codec) }
+                            .padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = codec,
+                            color = chrome.ink,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = if (count == 1) "1 song" else "$count songs",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+
+            local.folders.isNotEmpty() -> {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "No audio files found in the chosen folders yet.",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
     }
 }

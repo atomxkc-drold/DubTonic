@@ -221,7 +221,16 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            QualityLine(track, accent, uiSettings.codecDisplayMode)
+            if (track != null) {
+                QualityLine(track, accent, uiSettings.codecDisplayMode)
+            } else if (playback.trackId.startsWith("content://")) {
+                // A file from the on-device folder picker: no Subsonic metadata to show.
+                TextPill(
+                    text = "LOCAL",
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.78f),
+                )
+            }
 
             Spacer(Modifier.height(10.dp))
 
