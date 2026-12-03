@@ -34,6 +34,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.androidharness.musicplayer.core.model.Album
 import com.androidharness.musicplayer.core.model.Track
+import com.androidharness.musicplayer.data.local.LocalLibraryRepository
+import com.androidharness.musicplayer.data.local.toTrack
 import com.androidharness.musicplayer.data.remote.SubsonicUrls
 import com.androidharness.musicplayer.domain.repository.MusicRepository
 import com.androidharness.musicplayer.feature.detail.DetailArtwork
@@ -68,6 +70,7 @@ class AlbumDetailViewModel @Inject constructor(
     private val repository: MusicRepository,
     private val urls: SubsonicUrls,
     private val connection: PlaybackConnection,
+    private val localLibrary: LocalLibraryRepository,
 ) : ViewModel() {
 
     private val albumId = MutableStateFlow("")
@@ -79,11 +82,28 @@ class AlbumDetailViewModel @Inject constructor(
         if (id.isBlank()) null else albums.firstOrNull { it.id == id }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /**
+     * Server tracks plus any on-device files tagged with this album, so a phone copy of the
+     * record sits in the same running order instead of hiding in the Local tab.
+     */
     val tracks: StateFlow<List<Track>> = combine(
         albumId,
         repository.observeTracks(),
-    ) { id, tracks ->
-        if (id.isBlank()) emptyList() else albumOrder(tracks.filter { it.albumId == id })
+        localLibrary.state,
+    ) { id, tracks, local ->
+        if (id.isBlank()) {
+            emptyList()
+        } else {
+            val server = tracks.filter { it.albumId == id }
+            val album = album.value
+            val name = album?.name?.trim()?.lowercase()
+            val artist = album?.artist?.trim()?.lowercase()
+            val localMatches = local.tracks.map { it.toTrack() }.filter { file ->
+                name != null && file.album.trim().lowercase() == name &&
+                    (artist.isNullOrBlank() || file.artist.trim().lowercase() == artist)
+            }
+            albumOrder((server + localMatches).distinctBy { it.id })
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun bindAlbum(id: String) {

@@ -38,10 +38,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.androidharness.musicplayer.core.model.Album
+import com.androidharness.musicplayer.data.remote.SubsonicApi
+import com.androidharness.musicplayer.data.local.LocalLibraryRepository
+import com.androidharness.musicplayer.data.local.toTrack
 import com.androidharness.musicplayer.core.model.Artist
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.data.remote.SubsonicUrls
@@ -73,6 +77,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Artist detail, driven entirely by the local library so it opens offline.
@@ -85,6 +90,8 @@ class ArtistDetailViewModel @Inject constructor(
     private val repository: MusicRepository,
     private val urls: SubsonicUrls,
     private val connection: PlaybackConnection,
+    private val localLibrary: LocalLibraryRepository,
+    private val api: SubsonicApi,
     settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
@@ -100,8 +107,22 @@ class ArtistDetailViewModel @Inject constructor(
     private val allTracks: StateFlow<List<Track>> = repository.observeTracks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val tracks: StateFlow<List<Track>> = combine(artistId, allTracks) { id, library ->
-        library.filter { track -> track.artistId == id }
+    private val localTracks: StateFlow<List<Track>> = localLibrary.state
+        .map { state -> state.tracks.map { it.toTrack() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val tracks: StateFlow<List<Track>> = combine(
+        combine(artistId, allTracks) { id, library ->
+            id to library.filter { track -> track.artistId == id }
+        },
+        localTracks,
+        artist,
+    ) { (id, server), local, current ->
+        val name = current?.name?.trim()?.lowercase()
+        val fromPhone = local.filter { file ->
+            name != null && file.artist.trim().lowercase() == name && file.artistId != id
+        }
+        (server + fromPhone).distinctBy { it.id }
             .sortedWith(
                 compareBy<Track> { it.album }
                     .thenBy { it.discNumber ?: 1 }
@@ -116,19 +137,58 @@ class ArtistDetailViewModel @Inject constructor(
         artist,
     ) { id, library, current ->
         val name = current?.name?.trim()?.lowercase()
-        library.filter { album ->
+        val localMine = localTracks.value
+            .filter { it.artistId != id && name != null && it.artist.trim().lowercase() == name }
+        val localAlbums = localMine.map { file ->
+            Album(
+                id = file.albumId.orEmpty(),
+                name = file.album.ifBlank { file.title },
+                artist = file.artist,
+                artistId = file.artistId,
+                coverArtId = null,
+                songCount = 1,
+                durationMs = file.durationMs,
+                year = file.year,
+            )
+        }
+        val server = library.filter { album ->
             album.artistId == id ||
                 (album.artistId.isNullOrBlank() && name != null &&
                     album.artist.trim().lowercase() == name)
-        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { album: Album -> album.name })
+        }
+        (server + localAlbums).distinctBy { it.id }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { album: Album -> album.name })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val ui: StateFlow<UiSettings> = settingsRepository.settings
         .map { it.ui }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiSettings())
 
+    /**
+     * Artist portrait from `getArtistInfo2`, the OpenSubsonic call most servers back with
+     * Last.fm artwork. It is fetched once per artist and kept in memory; the album cover of
+     * the artist's first record stands in when the server has no picture.
+     */
+    private val remoteImage = MutableStateFlow<String?>(null)
+    private val imageCache = mutableMapOf<String, String?>()
+
+    val heroUrl: StateFlow<String?> = remoteImage.asStateFlow()
+
     fun bindArtist(id: String) {
         if (artistId.value != id) artistId.value = id
+        if (!imageCache.containsKey(id)) {
+            viewModelScope.launch {
+                val url = runCatching {
+                    api.getArtistInfo(urls.rest("getArtistInfo2"), id).validated().artistInfo2
+                        ?.let { it.largeImageUrl ?: it.mediumImageUrl ?: it.smallImageUrl }
+                        ?.takeIf { it.isNotBlank() }
+                }.getOrNull()
+                imageCache[id] = url
+                if (artistId.value == id) remoteImage.value = url
+            }
+        } else {
+            remoteImage.value = imageCache[id]
+        }
     }
 
     fun artUri(coverArtId: String?): Uri? = artworkUri(urls, coverArtId)
@@ -167,6 +227,13 @@ fun ArtistDetailScreen(
     val artist by viewModel.artist.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val heroUrl by viewModel.heroUrl.collectAsStateWithLifecycle()
+    val artistAlbums by viewModel.albums.collectAsStateWithLifecycle()
+    // A server portrait first, then the first album cover, then nothing.
+    val heroUri = remember(heroUrl, artistAlbums, artist) {
+        heroUrl?.toUri()
+            ?: artistAlbums.firstOrNull()?.coverArtId?.let(viewModel::artUri)
+    }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val motion = remember(ui) { SpringSpecs(ui) }

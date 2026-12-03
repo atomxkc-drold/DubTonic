@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
@@ -73,6 +75,7 @@ import com.androidharness.musicplayer.ui.chrome.PillInk
 import com.androidharness.musicplayer.ui.icons.PlayerIcons
 import com.androidharness.musicplayer.ui.theme.PillShape
 import com.androidharness.musicplayer.core.model.Track
+import com.androidharness.musicplayer.data.local.toTrack
 import com.androidharness.musicplayer.data.settings.HomeShelf
 import com.androidharness.musicplayer.data.settings.HomeShelfOrder
 import com.androidharness.musicplayer.data.settings.TimeMachineLens
@@ -117,27 +120,38 @@ fun HomeScreen(
     val animate = !ui.reducedMotion
     val scroll = rememberScrollState()
 
+    val local by viewModel.local.collectAsStateWithLifecycle()
     val artwork = remember(tracks) { selectHomeArtwork(tracks).firstOrNull() }
     val playCounts by viewModel.playCounts.collectAsStateWithLifecycle()
-    val buckets = remember(tracks, ui.timeMachineLens, ui.undatedTrackMode, playCounts, ui.globalStreamsOptIn) {
+    // The dial reads the whole library, server tracks and the folders on this phone alike.
+    val localTracks = remember(local.tracks) { local.tracks.map { it.toTrack() } }
+    val localArt = remember(local.tracks) {
+        local.tracks.mapNotNull { file ->
+            val art = file.artworkUri?.let(Uri::parse) ?: return@mapNotNull null
+            file.uri to art
+        }.toMap()
+    }
+    val dialTracks = remember(tracks, localTracks) { tracks + localTracks }
+    val buckets = remember(dialTracks, ui.timeMachineLens, playCounts) {
         eraBuckets(
-            tracks = tracks,
+            tracks = dialTracks,
             lens = ui.timeMachineLens,
-            undatedMode = ui.undatedTrackMode,
             localPlays = playCounts,
         )
     }
-    // Covers for the dial: up to a few albums per slice, including the undated pile.
-    val eraArt = remember(tracks, buckets, ui.timeMachineLens, playCounts) {
+    // Covers for the dial: albums per slice, with on-device artwork standing in for theirs.
+    val eraArt = remember(dialTracks, buckets, ui.timeMachineLens, playCounts) {
         buckets.associate { bucket ->
             bucket.id to tracksInEra(
-                tracks = tracks,
+                tracks = dialTracks,
                 bucket = bucket,
                 lens = ui.timeMachineLens,
                 localPlays = playCounts,
             ).mapNotNull { track ->
-                val id = track.coverArtId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val art = viewModel.artUri(id) ?: return@mapNotNull null
+                val art = localArt[track.id] ?: run {
+                    val id = track.coverArtId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    viewModel.artUri(id) ?: return@mapNotNull null
+                }
                 EraArtSource(
                     album = track.album.ifBlank { track.title },
                     year = track.year,
@@ -153,7 +167,7 @@ fun HomeScreen(
     }
     var eraStart by rememberSaveable(tracks) { mutableStateOf<String?>(null) }
     val selectedEra = buckets.firstOrNull { it.id == eraStart } ?: buckets.maxByOrNull { it.count }
-    val undatedCount = remember(tracks) { undatedTracks(tracks).size }
+    val undatedCount = remember(dialTracks) { undatedTracks(dialTracks).size }
 
     // Home shelves: user order first, anything unknown appended by SettingsEngine.
     val shelfOrder = remember(ui.homeShelfOrder) {
@@ -165,7 +179,6 @@ fun HomeScreen(
     val history by viewModel.history.collectAsStateWithLifecycle()
     val neverPlayed by viewModel.neverPlayed.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
-    val local by viewModel.local.collectAsStateWithLifecycle()
 
     // Library covers plus a few on-device files, shuffled into one deck.
     val fanCards = remember(fanTracks, local.tracks) {
@@ -477,23 +490,44 @@ fun HomeScreen(
                     ) {
                         TimeMachineLensPicker(
                             selected = ui.timeMachineLens,
-                            globalStreamsOptIn = ui.globalStreamsOptIn,
                             onSelect = viewModel::setTimeMachineLens,
-                            onToggleGlobalStreams = viewModel::setGlobalStreamsOptIn,
                             accent = accent,
                             ink = ink,
                             muted = muted,
                         )
                         Spacer(Modifier.height(10.dp))
-                        UndatedFilterRow(
-                            mode = ui.undatedTrackMode,
-                            count = undatedCount,
-                            onSelect = viewModel::setUndatedTrackMode,
-                            accent = accent,
-                            ink = ink,
-                            muted = muted,
-                        )
+                        if (ui.timeMachineLens == TimeMachineLens.SONG_YEAR && undatedCount > 0) {
+                            Text(
+                                text = "$undatedCount UNDATED",
+                                color = muted,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
                         Spacer(Modifier.height(12.dp))
+                        Box(
+                            Modifier.pointerInput(ui.timeMachineLens) {
+                                var travelled = 0f
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        val order = TimeMachineLens.entries
+                                        val index = order.indexOf(ui.timeMachineLens)
+                                        when {
+                                            travelled > 70f && index > 0 ->
+                                                viewModel.setTimeMachineLens(order[index - 1])
+                                            travelled < -70f && index < order.lastIndex ->
+                                                viewModel.setTimeMachineLens(order[index + 1])
+                                        }
+                                        travelled = 0f
+                                    },
+                                    onHorizontalDrag = { change, drag ->
+                                        change.consume()
+                                        travelled += drag
+                                    },
+                                )
+                            },
+                        ) {
                         EraDial(
                             buckets = buckets,
                             selected = selectedEra,
@@ -507,6 +541,7 @@ fun HomeScreen(
                             onSelect = { eraStart = it.id },
                             onPlay = viewModel::playEra,
                         )
+                        }
                     }
                 }
 
@@ -538,13 +573,11 @@ fun HomeScreen(
     }
 }
 
-/** Ring lens selector: what the dial groups by. Global Streams stays opt-in and cache-only. */
+/** Ring lens selector: song year, genre, plays or quality. */
 @Composable
 private fun TimeMachineLensPicker(
     selected: TimeMachineLens,
-    globalStreamsOptIn: Boolean,
     onSelect: (TimeMachineLens) -> Unit,
-    onToggleGlobalStreams: (Boolean) -> Unit,
     accent: Color,
     ink: Color,
     muted: Color,
@@ -559,39 +592,12 @@ private fun TimeMachineLensPicker(
             ink = ink,
         )
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(ink.copy(alpha = 0.06f))
-                .clickable { onToggleGlobalStreams(!globalStreamsOptIn) }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Global Streams (opt-in)",
-                    color = ink,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text(
-                    text = if (globalStreamsOptIn) {
-                        "Cached server play counts only. No lookup runs."
-                    } else {
-                        "Off. Nothing is fetched and the dial stays local."
-                    },
-                    color = muted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Text(
-                text = if (globalStreamsOptIn) "ON" else "OFF",
-                color = if (globalStreamsOptIn) accent else muted,
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        Text(
+            text = "Swipe the dial sideways to change lens.",
+            color = muted,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+        )
     }
 }
 
@@ -630,74 +636,6 @@ private fun LazyRowForLenses(
                 )
             }
         }
-    }
-}
-
-/** Undated ("??") tracks: hide them, fold them into one slice, or inspect only them. */
-@Composable
-private fun UndatedFilterRow(
-    mode: UndatedTrackMode,
-    count: Int,
-    onSelect: (UndatedTrackMode) -> Unit,
-    accent: Color,
-    ink: Color,
-    muted: Color,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            KickerText("UNDATED", muted)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "$count TRACKS",
-                color = muted.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-            )
-        }
-        Spacer(Modifier.height(7.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UndatedChip("Hide", mode == UndatedTrackMode.HIDDEN, accent, ink) {
-                onSelect(UndatedTrackMode.HIDDEN)
-            }
-            UndatedChip("Include", mode == UndatedTrackMode.INCLUDED, accent, ink) {
-                onSelect(UndatedTrackMode.INCLUDED)
-            }
-            UndatedChip("Only ??", mode == UndatedTrackMode.ONLY, accent, ink) {
-                onSelect(UndatedTrackMode.ONLY)
-            }
-        }
-    }
-}
-
-@Composable
-private fun UndatedChip(
-    label: String,
-    selected: Boolean,
-    accent: Color,
-    ink: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(if (selected) accent else ink.copy(alpha = 0.08f))
-            .border(
-                1.dp,
-                if (selected) Color.Transparent else ink.copy(alpha = 0.14f),
-                RoundedCornerShape(13.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = if (selected) Color(0xFF0B0F0E) else ink,
-            style = MaterialTheme.typography.labelLarge,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-        )
     }
 }
 

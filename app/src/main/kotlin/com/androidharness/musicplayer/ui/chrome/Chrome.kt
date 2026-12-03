@@ -157,10 +157,24 @@ fun SectionLabel(
     hint: String? = null,
     accent: Color = LocalChrome.current.accent,
     muted: Color = LocalChrome.current.muted,
+    /** Null keeps the label inert; a value makes the whole row a collapsible header. */
+    expanded: Boolean? = null,
+    onToggle: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (onToggle != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onToggle)
+                        .padding(vertical = 4.dp)
+                } else {
+                    Modifier
+                }
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -182,6 +196,14 @@ fun SectionLabel(
         if (hint != null) {
             Text(
                 text = hint,
+                color = muted.copy(alpha = 0.75f),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+        if (expanded != null) {
+            Text(
+                text = if (expanded) "\u25B4" else "\u25BE",
                 color = muted.copy(alpha = 0.75f),
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,

@@ -2,7 +2,6 @@ package com.androidharness.musicplayer.feature.home
 
 import com.androidharness.musicplayer.core.model.Track
 import com.androidharness.musicplayer.data.settings.TimeMachineLens
-import com.androidharness.musicplayer.data.settings.UndatedTrackMode
 
 /**
  * The Era Dial: the library folded into slices laid out as one ring.
@@ -51,35 +50,22 @@ fun eraLabel(decade: Int): String =
     if (decade == UNDATED_ERA) "Undated" else "${decade}s"
 
 /**
- * Which slices the dial shows for [lens].
- *
- * Undated tracks are governed by [undatedMode] in every lens, so the "??" pile can be hidden,
- * included as one slice, or inspected on its own instead of swamping the ring.
- *
- * [globalStreams] is the locally cached play-count map used by [TimeMachineLens.GLOBAL_STREAMS].
- * Nothing here performs a lookup: the lens is opt-in and reads the cache only, so offline use is
- * unaffected and no request is ever triggered by opening the dial.
+ * Which slices the dial shows for [lens]. Undated tracks never form a slice here; the song-year
+ * page reports their total on its own.
  */
 fun eraBuckets(
     tracks: List<Track>,
     lens: TimeMachineLens = TimeMachineLens.SONG_YEAR,
-    undatedMode: UndatedTrackMode = UndatedTrackMode.HIDDEN,
     localPlays: Map<String, Int> = emptyMap(),
-    globalStreams: Map<String, Int> = emptyMap(),
 ): List<EraBucket> {
     if (tracks.isEmpty()) return emptyList()
 
     val groups = LinkedHashMap<String, Int>()
 
     tracks.forEach { track ->
-        val key = groupKey(track, lens, localPlays, globalStreams)
-        if (key == null) {
-            if (undatedMode != UndatedTrackMode.HIDDEN) {
-                groups.merge(UNDATED_KEY, 1, Int::plus)
-            }
-            return@forEach
-        }
-        if (undatedMode == UndatedTrackMode.ONLY) return@forEach
+        // Undated tracks never form a slice: the song-year page reports their total
+        // separately, and the other lenses always have something to group by.
+        val key = groupKey(track, lens, localPlays) ?: return@forEach
         groups.merge(key, 1, Int::plus)
     }
 
@@ -108,58 +94,59 @@ fun eraBuckets(
     }
 }
 
-private const val UNDATED_KEY = "era:undated"
-
 private fun groupKey(
     track: Track,
     lens: TimeMachineLens,
     localPlays: Map<String, Int>,
-    globalStreams: Map<String, Int>,
 ): String? = when (lens) {
     TimeMachineLens.SONG_YEAR -> decadeOf(track.year)?.let { "year:$it" }
-
-    TimeMachineLens.DATE_ADDED -> addedYearOf(track.addedAtMs)?.let { "added:$it" }
 
     TimeMachineLens.GENRE -> track.genre?.trim()?.takeIf { it.isNotBlank() }?.let { "genre:$it" }
 
     TimeMachineLens.USER_PLAYS -> playTierKey(localPlays[track.id] ?: 0)
 
-    TimeMachineLens.GLOBAL_STREAMS -> playTierKey(globalStreams[track.id] ?: track.serverPlayCount)
+    TimeMachineLens.QUALITY -> "quality:${qualityOf(track)}"
 }
+
+/** Lossless, Hi-Res or Lossy, from the file's own container and depth. */
+fun qualityOf(track: Track): String {
+    val format = track.format?.lowercase()
+    val lossless = format in LOSSLESS_FORMATS
+    if (!lossless) return "Lossy"
+    val hiRes = (track.bitsPerSample ?: 0) >= 24 || (track.bitrateKbps ?: 0) > 2_500 ||
+        (track.sampleRateHz ?: 0) > 48_000
+    return if (hiRes) "Hi-Res" else "Lossless"
+}
+
+private val LOSSLESS_FORMATS = setOf(
+    "flac", "alac", "wav", "wave", "aiff", "aif", "ape", "wv", "dsf", "dff", "dsd",
+)
 
 private fun playTierKey(plays: Int): String =
     PLAY_TIERS.firstOrNull { (_, matches) -> matches(plays) }?.first ?: "Never"
 
 private fun yearKeyOf(key: String, lens: TimeMachineLens): Int = when (lens) {
     TimeMachineLens.SONG_YEAR -> key.removePrefix("year:").toIntOrNull() ?: UNDATED_ERA
-    TimeMachineLens.DATE_ADDED -> key.removePrefix("added:").toIntOrNull() ?: UNDATED_ERA
-    else -> if (key == UNDATED_KEY) UNDATED_ERA else NON_YEAR_KEY
+    else -> NON_YEAR_KEY
 }
 
 private fun labelOf(key: String, lens: TimeMachineLens): String = when (lens) {
     TimeMachineLens.SONG_YEAR -> eraLabel(key.removePrefix("year:").toIntOrNull() ?: UNDATED_ERA)
-    TimeMachineLens.DATE_ADDED -> key.removePrefix("added:").toIntOrNull()?.let { "$it" }
-        ?: eraLabel(UNDATED_ERA)
     TimeMachineLens.GENRE -> key.removePrefix("genre:")
-    TimeMachineLens.USER_PLAYS, TimeMachineLens.GLOBAL_STREAMS ->
-        if (key == UNDATED_KEY) "Undated" else key
+    TimeMachineLens.USER_PLAYS -> key
+    TimeMachineLens.QUALITY -> key.removePrefix("quality:")
 }
 
 private fun sortRank(key: String, lens: TimeMachineLens): Int = when (lens) {
     TimeMachineLens.SONG_YEAR -> key.removePrefix("year:").toIntOrNull() ?: Int.MAX_VALUE
-    TimeMachineLens.DATE_ADDED -> key.removePrefix("added:").toIntOrNull() ?: Int.MAX_VALUE
-    TimeMachineLens.GENRE -> if (key == UNDATED_KEY) Int.MAX_VALUE else 0
-    TimeMachineLens.USER_PLAYS, TimeMachineLens.GLOBAL_STREAMS ->
+    TimeMachineLens.QUALITY -> QUALITY_ORDER.indexOf(key.removePrefix("quality:"))
+        .let { if (it < 0) Int.MAX_VALUE else it }
+    TimeMachineLens.GENRE -> 0
+    TimeMachineLens.USER_PLAYS ->
         PLAY_TIERS.indexOfFirst { (name, _) -> name == key }.let { if (it < 0) Int.MAX_VALUE else it }
 }
 
 /** Local calendar year of an added-at timestamp, or null when it is unknown. */
-private fun addedYearOf(addedAtMs: Long): Int? {
-    if (addedAtMs <= 0L) return null
-    val year = java.util.Calendar.getInstance().apply { timeInMillis = addedAtMs }
-        .get(java.util.Calendar.YEAR)
-    return if (year in MIN_YEAR..MAX_YEAR) year else null
-}
 
 /** Which slice sits under the given angle. Any input angle is wrapped into one turn. */
 fun eraAtAngle(buckets: List<EraBucket>, degrees: Float): EraBucket? {
@@ -177,12 +164,11 @@ fun tracksInEra(
     bucket: EraBucket,
     lens: TimeMachineLens = TimeMachineLens.SONG_YEAR,
     localPlays: Map<String, Int> = emptyMap(),
-    globalStreams: Map<String, Int> = emptyMap(),
 ): List<Track> = tracks.filter { track ->
     if (bucket.isUndated) {
-        groupKey(track, lens, localPlays, globalStreams) == null
+        groupKey(track, lens, localPlays) == null
     } else {
-        groupKey(track, lens, localPlays, globalStreams) == bucket.id
+        groupKey(track, lens, localPlays) == bucket.id
     }
 }
 
@@ -194,8 +180,9 @@ fun undatedTracks(tracks: List<Track>): List<Track> =
 val TimeMachineLens.label: String
     get() = when (this) {
         TimeMachineLens.SONG_YEAR -> "Song year"
-        TimeMachineLens.DATE_ADDED -> "Date added"
         TimeMachineLens.GENRE -> "Genre"
         TimeMachineLens.USER_PLAYS -> "User plays"
-        TimeMachineLens.GLOBAL_STREAMS -> "Streams"
+        TimeMachineLens.QUALITY -> "Quality"
     }
+
+private val QUALITY_ORDER = listOf("Lossless", "Hi-Res", "Lossy")

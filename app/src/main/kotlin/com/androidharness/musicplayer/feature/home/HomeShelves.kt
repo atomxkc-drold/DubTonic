@@ -447,30 +447,42 @@ fun SonicFlowCard(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // Mini player riding the animating dot: name, cover and a play/pause tap.
-                if (markerTrack != null && waveSize != androidx.compose.ui.unit.IntSize.Zero) {
-                    val pillWidthPx = with(density) { 152.dp.toPx() }
-                    val pillHeightPx = with(density) { 40.dp.toPx() }
-                    val centerX = marker.x * waveSize.width
-                    val centerY = marker.y * waveSize.height
-                    val x = (centerX - pillWidthPx / 2f)
-                        .coerceIn(0f, (waveSize.width - pillWidthPx).coerceAtLeast(0f))
-                        .toInt()
-                    val y = (centerY - pillHeightPx / 2f)
-                        .coerceIn(0f, (waveSize.height - pillHeightPx).coerceAtLeast(0f))
-                        .toInt()
-                    FlowMiniPill(
-                        track = markerTrack,
-                        artwork = artworkFor(markerTrack),
-                        tint = liveTint,
-                        ink = ink,
-                        isPlaying = isPlaying,
-                        onTogglePlay = onTogglePlay,
-                        modifier = Modifier
-                            .offset { androidx.compose.ui.unit.IntOffset(x, y) }
-                            .width(152.dp)
-                            .height(40.dp),
+                // The dot itself is a framed cover, cycling through the route at random so the
+                // ride keeps showing a different album as it travels the line.
+                if (waveSize != androidx.compose.ui.unit.IntSize.Zero) {
+                    val cover = 46.dp
+                    val coverPx = with(density) { cover.toPx() }
+                    val shuffled = remember(route) { route.shuffled() }
+                    val art = shuffled.getOrNull(
+                        (flowProgress * shuffled.size).toInt() % shuffled.size.coerceAtLeast(1)
                     )
+                    if (art != null) {
+                        val centerX = marker.x * waveSize.width
+                        val centerY = marker.y * waveSize.height
+                        val x = (centerX - coverPx / 2f)
+                            .coerceIn(0f, (waveSize.width - coverPx).coerceAtLeast(0f))
+                            .toInt()
+                        val y = (centerY - coverPx / 2f)
+                            .coerceIn(0f, (waveSize.height - coverPx).coerceAtLeast(0f))
+                            .toInt()
+                        Box(
+                            modifier = Modifier
+                                .offset { androidx.compose.ui.unit.IntOffset(x, y) }
+                                .size(cover)
+                                .clip(CircleShape)
+                                .background(ink.copy(alpha = 0.35f))
+                                .border(2.dp, liveTint, CircleShape)
+                                .clickable(onClick = onTogglePlay),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AsyncImage(
+                                model = artworkFor(art),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -627,68 +639,6 @@ private fun markerOnPath(points: List<Offset>, progress: Float): Offset {
  * Floating glass pill that rides the flow line with the animating dot. It shows the track at
  * that point of the arc and toggles playback on tap.
  */
-@Composable
-private fun FlowMiniPill(
-    track: Track,
-    artwork: Uri?,
-    tint: Color,
-    ink: Color,
-    isPlaying: Boolean,
-    onTogglePlay: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(ink.copy(alpha = 0.22f))
-            .border(1.dp, Color.White.copy(alpha = 0.24f), shape)
-            .clickable(onClick = onTogglePlay)
-            .padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (artwork != null) {
-            AsyncImage(
-                model = artwork,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(50)),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(tint.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = track.title.take(1).uppercase(),
-                    color = ink,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = track.title,
-            color = ink,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(4.dp))
-        Icon(
-            imageVector = if (isPlaying) PlayerIcons.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (isPlaying) "Pause" else "Play",
-            tint = ink,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-}
 
 /** Horizontally scrolling generated mixes. */
 @Composable

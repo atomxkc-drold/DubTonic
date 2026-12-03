@@ -38,6 +38,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,6 +75,8 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val local by viewModel.local.collectAsStateWithLifecycle()
+    // Every section folds away; null means "still open", so a fresh visit shows all.
+    val openSections = remember { mutableStateMapOf<String, Boolean>() }
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { picked -> if (picked != null) viewModel.addLocalFolder(picked) }
@@ -126,14 +129,23 @@ fun SettingsScreen(
                     }
                 }
 
-                item { SectionLabel("01", "SERVER", if (state.server.configured) "CONNECTED" else "OFFLINE") }
                 item {
-                    ServerCard(
-                        server = state.server,
-                        onConnect = viewModel::connect,
-                        onDisconnect = viewModel::disconnect,
-                        onDismiss = viewModel::dismissServerMessage,
+                    SectionLabel(
+                        "01",
+                        "SERVER",
+                        if (state.server.configured) "CONNECTED" else "OFFLINE",expanded = openSections["01"] != false,
+                        onToggle = { openSections["01"] = openSections["01"] == false },
                     )
+                }
+                if (openSections["01"] != false) {
+                    item {
+                        ServerCard(
+                            server = state.server,
+                            onConnect = viewModel::connect,
+                            onDisconnect = viewModel::disconnect,
+                            onDismiss = viewModel::dismissServerMessage,
+                        )
+                    }
                 }
 
                 item {
@@ -144,10 +156,12 @@ fun SettingsScreen(
                             local.scanning -> "SCANNING"
                             local.total > 0 -> "${local.total} SONGS"
                             else -> "NOT SET"
-                        },
+                        },expanded = openSections["02"] != false,
+                        onToggle = { openSections["02"] = openSections["02"] == false },
                     )
                 }
-                item {
+                if (openSections["02"] != false) {
+                    item {
                     LocalFilesCard(
                         local = local,
                         onAddFolder = { folderPicker.launch(null) },
@@ -157,9 +171,15 @@ fun SettingsScreen(
                         onPlayCodec = { codec -> viewModel.playLocal(codec) },
                     )
                 }
+                    }
 
-                item { SectionLabel("03", "APPEARANCE", "LIVE") }
-                item {
+                item { SectionLabel("03", "APPEARANCE", "LIVE",
+                        expanded = openSections["03"] != false,
+                        onToggle = { openSections["03"] = openSections["03"] == false },
+                    )
+                }
+                if (openSections["03"] != false) {
+                    item {
                     ChromePanel {
                         SliderRow(
                             title = "Blur radius",
@@ -253,9 +273,16 @@ fun SettingsScreen(
                         )
                     }
                 }
+                    }
 
-                item { SectionLabel("04", "PLAYBACK", "BUFFERING") }
-                item {
+                item { SectionLabel("04", "PLAYBACK", "BUFFERING",
+
+                        expanded = openSections["04"] != false,
+                        onToggle = { openSections["04"] = openSections["04"] == false },
+                    )
+                }
+                if (openSections["04"] != false) {
+                    item {
                     ChromePanel {
                         SliderRow(
                             title = "WiFi buffer ceiling",
@@ -317,9 +344,16 @@ fun SettingsScreen(
                         )
                     }
                 }
+                    }
 
-                item { SectionLabel("05", "AUDIO", "DSP") }
-                item {
+                item { SectionLabel("05", "AUDIO", "DSP",
+
+                        expanded = openSections["05"] != false,
+                        onToggle = { openSections["05"] = openSections["05"] == false },
+                    )
+                }
+                if (openSections["05"] != false) {
+                    item {
                     ChromePanel {
                         SwitchRow(
                             title = "ReplayGain",
@@ -355,9 +389,16 @@ fun SettingsScreen(
                         )
                     }
                 }
+                    }
 
-                item { SectionLabel("06", "LIBRARY AND CACHE", "${settings.library.syncIntervalMinutes} MIN") }
-                item {
+                item { SectionLabel("06", "LIBRARY AND CACHE", "${settings.library.syncIntervalMinutes} MIN",
+
+                        expanded = openSections["06"] != false,
+                        onToggle = { openSections["06"] = openSections["06"] == false },
+                    )
+                }
+                if (openSections["06"] != false) {
+                    item {
                     ChromePanel {
                         SliderRow(
                             title = "Sync interval",
@@ -404,9 +445,16 @@ fun SettingsScreen(
                         )
                     }
                 }
+                    }
 
-                item { SectionLabel("07", "NETWORK", "STREAMING") }
-                item {
+                item { SectionLabel("07", "NETWORK", "STREAMING",
+
+                        expanded = openSections["07"] != false,
+                        onToggle = { openSections["07"] = openSections["07"] == false },
+                    )
+                }
+                if (openSections["07"] != false) {
+                    item {
                     ChromePanel {
                         SwitchRow(
                             title = "Allow streaming on cellular",
@@ -459,9 +507,16 @@ fun SettingsScreen(
                         )
                     }
                 }
+                    }
 
-                item { SectionLabel("08", "CODEC & QUALITY BADGE", "DISPLAY") }
-                item {
+                item { SectionLabel("08", "CODEC & QUALITY BADGE", "DISPLAY",
+
+                        expanded = openSections["08"] != false,
+                        onToggle = { openSections["08"] = openSections["08"] == false },
+                    )
+                }
+                if (openSections["08"] != false) {
+                    item {
                     ChromePanel {
                         Text(
                             text = "BADGE DISPLAY STYLE",
@@ -488,6 +543,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+                    }
 
                 item {
                     Text(

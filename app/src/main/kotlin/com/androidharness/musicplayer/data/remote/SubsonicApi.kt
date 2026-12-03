@@ -3,6 +3,7 @@ package com.androidharness.musicplayer.data.remote
 import com.androidharness.musicplayer.data.remote.dto.AlbumBody
 import com.androidharness.musicplayer.data.remote.dto.AlbumListBody
 import com.androidharness.musicplayer.data.remote.dto.ArtistBody
+import com.androidharness.musicplayer.data.remote.dto.ArtistInfoBody
 import com.androidharness.musicplayer.data.remote.dto.ArtistsBody
 import com.androidharness.musicplayer.data.remote.dto.BasicBody
 import com.androidharness.musicplayer.data.remote.dto.PingBody
@@ -46,6 +47,12 @@ interface SubsonicApi {
         @Query("size") size: Int = 500,
         @Query("offset") offset: Int = 0,
     ): SubsonicEnvelope<ArtistBody>
+
+    @GET
+    suspend fun getArtistInfo(
+        @Url url: String,
+        @Query("id") id: String,
+    ): SubsonicEnvelope<ArtistInfoBody>
 
     @GET
     suspend fun getAlbum(

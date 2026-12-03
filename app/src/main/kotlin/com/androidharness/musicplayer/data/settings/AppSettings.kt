@@ -123,10 +123,11 @@ enum class CodecDisplayMode {
 @Serializable
 enum class TimeMachineLens {
     SONG_YEAR,
-    DATE_ADDED,
     GENRE,
     USER_PLAYS,
-    GLOBAL_STREAMS,
+
+    /** Lossless / Hi-Res / Lossy split, read from each file's own format. */
+    QUALITY,
 }
 
 @Serializable

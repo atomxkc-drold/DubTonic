@@ -225,3 +225,22 @@ data class ScanStatusDto(
     val count: Int? = null,
     val lastScan: String? = null,
 )
+
+/**
+ * `getArtistInfo2` payload. Servers back this with Last.fm/Deezer artwork and expose up to
+ * three sizes, so the hero image comes from one request and needs no extra dependency.
+ */
+@Serializable
+data class ArtistInfo2Dto(
+    val biography: String? = null,
+    val smallImageUrl: String? = null,
+    val mediumImageUrl: String? = null,
+    val largeImageUrl: String? = null,
+)
+
+@Serializable
+data class ArtistInfoBody(
+    override val status: String,
+    override val error: SubsonicErrorDto? = null,
+    val artistInfo2: ArtistInfo2Dto? = null,
+) : SubsonicBody

@@ -252,13 +252,29 @@ fun DetailTrackRow(
         }
 
         Column(Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                color = if (isPlaying) chrome.accent else ink,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = track.title,
+                    color = if (isPlaying) chrome.accent else ink,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (track.isLocal) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "LOCAL",
+                        color = chrome.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(chrome.accent.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
             Text(
                 text = listOfNotNull(
                     track.artist.takeIf { it.isNotBlank() },

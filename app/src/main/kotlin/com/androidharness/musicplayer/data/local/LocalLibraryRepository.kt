@@ -34,9 +34,43 @@ data class LocalTrack(
     val bitsPerSample: Int? = null,
     /** Embedded cover art, copied once into the app cache and exposed as a file URI. */
     val artworkUri: String? = null,
+    val year: Int? = null,
+    val genre: String? = null,
 )
 
 data class LocalFolder(val uri: String, val name: String)
+
+/**
+ * Projects an on-device file onto the library [Track] shape, so artist, album, dial and
+ * quality code paths treat local music exactly like a server track. The URI doubles as the
+ * id, which is what the media session already uses.
+ */
+fun LocalTrack.toTrack(): com.androidharness.musicplayer.core.model.Track =
+    com.androidharness.musicplayer.core.model.Track(
+        id = uri,
+        title = title,
+        artist = artist,
+        album = album,
+        albumId = "local-album:${album.lowercase()}|${artist.lowercase()}",
+        artistId = "local-artist:${artist.lowercase()}",
+        durationMs = durationMs,
+        trackNumber = null,
+        discNumber = null,
+        year = year,
+        genre = genre,
+        bitrateKbps = bitrateKbps,
+        sampleRateHz = sampleRateHz,
+        channels = null,
+        format = codec.lowercase(),
+        sizeBytes = sizeBytes,
+        coverArtId = null,
+        isFavorite = false,
+        rating = 0,
+        serverPlayCount = 0,
+        isDownloaded = true,
+        localUri = uri,
+        bitsPerSample = bitsPerSample,
+    )
 
 data class LocalLibraryState(
     val folders: List<LocalFolder> = emptyList(),
@@ -166,6 +200,8 @@ class LocalLibraryRepository @Inject constructor(
         var sampleRate: Int? = null
         var bits: Int? = null
         var artwork: String? = null
+        var year: Int? = null
+        var genre: String? = null
 
         runCatching {
             MediaMetadataRetriever().use { retriever ->
@@ -191,6 +227,12 @@ class LocalLibraryRepository @Inject constructor(
                         ?.toIntOrNull()?.takeIf { it > 0 }
                 }
                 artwork = cacheArtwork(retriever.embeddedPicture, uri)
+                year = retriever
+                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
+                    ?.toIntOrNull()?.takeIf { it in 1880..2100 }
+                genre = retriever
+                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                    ?.trim()?.takeIf { it.isNotBlank() }
             }
         }
 
@@ -206,6 +248,8 @@ class LocalLibraryRepository @Inject constructor(
             sampleRateHz = sampleRate,
             bitsPerSample = bits,
             artworkUri = artwork,
+            year = year,
+            genre = genre,
         )
     }
 
