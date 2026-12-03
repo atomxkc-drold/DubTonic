@@ -34,4 +34,4 @@ Unit tests: `./gradlew :app:testDebugUnitTest`.
 
 ## Status
 
-Work in progress. The debug build uses the `com.androidharness.musicplayer.debug` application id.
+Work in progress. The debug build uses the `com.dubtonic.app.debug` application id.

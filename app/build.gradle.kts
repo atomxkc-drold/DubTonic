@@ -8,11 +8,11 @@ plugins {
 }
 
 android {
-    namespace = "com.androidharness.musicplayer"
+    namespace = "com.dubtonic.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.androidharness.musicplayer"
+        applicationId = "com.dubtonic.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
