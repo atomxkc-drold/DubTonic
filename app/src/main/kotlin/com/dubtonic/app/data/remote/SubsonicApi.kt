@@ -68,6 +68,7 @@ interface SubsonicApi {
         @Query("type") type: String = "alphabeticalByName",
         @Query("size") size: Int = 500,
         @Query("offset") offset: Int = 0,
+        @Query("musicFolderId") musicFolderId: String? = null,
     ): SubsonicEnvelope<AlbumListBody>
 
     @GET

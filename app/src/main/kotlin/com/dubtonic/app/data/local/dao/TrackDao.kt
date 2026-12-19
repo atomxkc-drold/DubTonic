@@ -97,6 +97,13 @@ interface TrackDao {
     @Query("DELETE FROM tracks WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    /** Drops pure server rows for removed albums; downloads and local files stay. */
+    @Query("DELETE FROM tracks WHERE albumId IN (:ids) AND localUri IS NULL")
+    suspend fun deleteServerTracksByAlbumIds(ids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM tracks WHERE albumId = :albumId")
+    suspend fun countByAlbum(albumId: String): Int
+
     @Query("UPDATE tracks SET isDownloaded = 0, localUri = NULL WHERE id = :id")
     suspend fun markNotDownloaded(id: String)
 

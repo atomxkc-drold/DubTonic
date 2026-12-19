@@ -415,6 +415,11 @@ enum class TimeMachineMotion {
 data class LibrarySettings(
     val syncIntervalMinutes: Int = 360,
     val syncOnWifiOnly: Boolean = true,
+    /**
+     * Server music-folder ids to sync. Empty means every folder the server exposes.
+     * Picking one folder is how a server that scans the same album twice is de-duplicated.
+     */
+    val musicFolderIds: List<String> = emptyList(),
 )
 
 /** Eviction is LRU by last-modified time; see AudioCacheEvictor. */

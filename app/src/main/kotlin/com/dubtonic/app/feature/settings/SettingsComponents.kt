@@ -116,6 +116,8 @@ internal fun ServerCard(
     onSync: () -> Unit,
     onRefreshHealth: () -> Unit,
     onDismiss: () -> Unit,
+    selectedFolderIds: List<String>,
+    onFolderSelection: (List<String>) -> Unit,
 ) {
     val chrome = LocalChrome.current
     var baseUrl by remember(server.baseUrl) { mutableStateOf(server.baseUrl) }
@@ -208,6 +210,56 @@ internal fun ServerCard(
             }
             Spacer(Modifier.height(8.dp))
             ServerFacts(server)
+            if (server.musicFolders.size > 1) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "MUSIC FOLDERS",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    text = "Sync only these server folders. Picking one removes the " +
+                        "duplicate albums your server exposes from a second folder.",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val selected = selectedFolderIds.toSet()
+                    ChromeChip(
+                        label = "All folders",
+                        selected = selected.isEmpty(),
+                        onClick = { onFolderSelection(emptyList()) },
+                    )
+                    server.musicFolders.forEach { folder ->
+                        ChromeChip(
+                            label = folder.name,
+                            selected = folder.id in selected,
+                            onClick = {
+                                val next = if (folder.id in selected) {
+                                    selected - folder.id
+                                } else {
+                                    selected + folder.id
+                                }
+                                onFolderSelection(next.toList())
+                            },
+                        )
+                    }
+                }
+            } else if (server.musicFolders.size == 1) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "One server folder. Duplicate tracks from overlapping paths " +
+                        "are merged automatically.",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Spacer(Modifier.height(12.dp))
             SyncLibraryPill(
                 hasLibrary = hasLibrary,

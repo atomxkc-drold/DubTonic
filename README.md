@@ -25,6 +25,9 @@ The badge is the only place the source should show.
   scanned directly; YouTube Music is an embedded web surface for the catalogue the server cannot
   hold. Canonical track ids merge a downloaded copy with its server row, so playback picks the
   best source without asking.
+- **No duplicate rows.** If the server exposes several music folders, Settings lets you choose
+  which ones feed the library. Overlapping scans are also merged by title, artist, album and
+  duration, keeping the best copy (a download outranks a stream).
 - **A real player.** Media3 / ExoPlayer with a MediaSession, queue, shuffle, repeat, gapless
   playback, headset controls, a notification and a mini player. Bluetooth codecs and USB DACs
   are reported in the UI.

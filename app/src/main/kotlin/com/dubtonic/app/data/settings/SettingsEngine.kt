@@ -233,6 +233,11 @@ object SettingsEngine {
 
     private fun LibrarySettings.normalized(): LibrarySettings = copy(
         syncIntervalMinutes = syncIntervalMinutes.coerceIn(15, 10_080),
+        musicFolderIds = musicFolderIds
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(32),
     )
 
     private fun CacheSettings.normalized(): CacheSettings = copy(

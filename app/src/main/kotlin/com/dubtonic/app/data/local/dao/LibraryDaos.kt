@@ -17,6 +17,10 @@ interface AlbumDao {
     @Query("SELECT * FROM albums WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): AlbumEntity?
 
+    /** Every album id, used to prune folders the user no longer includes. */
+    @Query("SELECT id FROM albums")
+    suspend fun allIds(): List<String>
+
     @Upsert
     suspend fun upsertAll(albums: List<AlbumEntity>)
 

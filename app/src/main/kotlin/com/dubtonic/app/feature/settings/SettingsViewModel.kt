@@ -102,7 +102,12 @@ data class ServerUiState(
     val lastScanMs: Long = 0,
     val scanCount: Int? = null,
     val folders: List<String> = emptyList(),
+    /** Ids and labels for the folder picker; empty when the server exposes no folder list. */
+    val musicFolders: List<ServerFolder> = emptyList(),
 )
+
+/** One server music folder, as offered in Settings and used to filter the sync. */
+data class ServerFolder(val id: String, val name: String)
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
@@ -385,22 +390,33 @@ class SettingsViewModel @Inject constructor(
     private fun loadServerDetails() {
         if (!server.value.configured || server.value.busy) return
         viewModelScope.launch {
-            runCatching {
-                val scan = api.getScanStatus(urls.rest("getScanStatus")).validated().scanStatus
-                val folders = api.getMusicFolders(urls.rest("getMusicFolders"))
+            // Two independent optional endpoints: a server that does not implement
+            // getScanStatus must still get its music-folder list.
+            val scan = runCatching {
+                api.getScanStatus(urls.rest("getScanStatus")).validated().scanStatus
+            }.getOrNull()
+            val musicFolders = runCatching {
+                api.getMusicFolders(urls.rest("getMusicFolders"))
                     .validated()
                     .musicFolders
                     ?.musicFolder
                     .orEmpty()
-                    .mapNotNull { it.name?.takeIf(String::isNotBlank) }
-                server.update {
-                    it.copy(
-                        scanning = scan?.scanning == true,
-                        lastScanMs = com.dubtonic.app.data.remote.parseTimestamp(scan?.lastScan),
-                        scanCount = scan?.count,
-                        folders = folders,
-                    )
-                }
+                    .filter { it.id.isNotBlank() }
+                    .map { folder ->
+                        ServerFolder(
+                            id = folder.id,
+                            name = folder.name?.takeIf(String::isNotBlank) ?: "Folder ${folder.id}",
+                        )
+                    }
+            }.getOrDefault(emptyList())
+            server.update {
+                it.copy(
+                    scanning = scan?.scanning == true,
+                    lastScanMs = com.dubtonic.app.data.remote.parseTimestamp(scan?.lastScan),
+                    scanCount = scan?.count,
+                    folders = musicFolders.map { folder -> folder.name },
+                    musicFolders = musicFolders,
+                )
             }
         }
     }
@@ -692,6 +708,19 @@ class SettingsViewModel @Inject constructor(
         syncScheduleJob = viewModelScope.launch {
             delay(500)
             syncScheduler.schedule()
+        }
+    }
+
+    /**
+     * Limits the library sync to the chosen server folders. Empty means all folders.
+     * Applying a selection starts a sync so the prune of the other folders happens now.
+     */
+    fun setMusicFolderIds(ids: List<String>) {
+        viewModelScope.launch {
+            repository.update {
+                it.copy(library = it.library.copy(musicFolderIds = ids))
+            }
+            syncCoordinator.start()
         }
     }
 

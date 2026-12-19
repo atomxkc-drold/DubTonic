@@ -294,6 +294,8 @@ fun SettingsScreen(
                             onSync = viewModel::syncLibrary,
                             onRefreshHealth = viewModel::refreshServerHealth,
                             onDismiss = viewModel::dismissServerMessage,
+                            selectedFolderIds = settings.library.musicFolderIds,
+                            onFolderSelection = viewModel::setMusicFolderIds,
                         )
                     }
                 }

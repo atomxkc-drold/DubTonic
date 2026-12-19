@@ -32,6 +32,7 @@ import com.dubtonic.app.data.local.dao.TrackDao
 import com.dubtonic.app.data.local.entity.PlayEventEntity
 import com.dubtonic.app.data.local.entity.PlayStatsEntity
 import com.dubtonic.app.data.local.entity.PlaylistEntity
+import com.dubtonic.app.data.local.entity.TrackEntity
 import com.dubtonic.app.data.local.ratingToHalves
 import com.dubtonic.app.data.local.ratingToServerStars
 import com.dubtonic.app.data.local.toEntity
@@ -663,7 +664,9 @@ class SubsonicMusicRepository @Inject constructor(
             // one getArtist call per artist. It is the only Subsonic endpoint with real
             // offset/size support, and it also returns albums whose artist is missing from
             // the getArtists index, which is what left libraries "partial" before.
-            val albumList = fetchAlbumList()
+            val folderIds = settings.settings.value.library.musicFolderIds
+            val albumFetch = fetchAlbumList(folderIds)
+            val albumList = albumFetch.albums
             val albumSources = if (albumList.isNotEmpty()) {
                 albumList
             } else {
@@ -728,6 +731,9 @@ class SubsonicMusicRepository @Inject constructor(
             albumCount = albumsDone.get()
             trackCount = tracksDone.get()
 
+            // Two server folders can expose the same file under different song and album
+            // ids. Keep the best copy so the library lists one row per track.
+            runCatching { dedupeServerTracks() }
             syncPlaylists()
             runCatching { topUpAutofillPlaylists() }
             // Rebuild the canonical links once per sync from the fresh track table. Local
@@ -779,12 +785,27 @@ class SubsonicMusicRepository @Inject constructor(
         return collected.values.toList()
     }
 
+    /** One paged album listing plus whether every page arrived. */
+    private data class AlbumFetch(val albums: List<AlbumDto>, val complete: Boolean)
+
     /**
      * getAlbumList2 is the endpoint that actually supports offset/size, so a library of any
-     * size is covered page by page. Returns an empty list when the server does not offer it,
-     * so the caller can fall back to per-artist listings.
+     * size is covered page by page. With folders selected, each folder is paged separately
+     * because Subsonic accepts a single `musicFolderId` per request.
      */
-    private suspend fun fetchAlbumList(): List<AlbumDto> {
+    private suspend fun fetchAlbumList(folderIds: List<String>): AlbumFetch {
+        if (folderIds.isEmpty()) return fetchAlbumPages(null)
+        val collected = LinkedHashMap<String, AlbumDto>()
+        var complete = true
+        folderIds.forEach { folderId ->
+            val part = fetchAlbumPages(folderId)
+            part.albums.forEach { album -> collected.putIfAbsent(album.id, album) }
+            if (!part.complete) complete = false
+        }
+        return AlbumFetch(collected.values.toList(), complete)
+    }
+
+    private suspend fun fetchAlbumPages(folderId: String?): AlbumFetch {
         val collected = LinkedHashMap<String, AlbumDto>()
         var offset = 0
         var pages = 0
@@ -796,26 +817,90 @@ class SubsonicMusicRepository @Inject constructor(
                     type = "alphabeticalByName",
                     size = ALBUM_PAGE_SIZE,
                     offset = offset,
+                    musicFolderId = folderId,
                 ).validated()
             } catch (error: Exception) {
-                return collected.values.toList()
+                return AlbumFetch(collected.values.toList(), complete = false)
             }
             val page = body.albumList2?.album.orEmpty().filter { it.id.isNotBlank() }
-
             val before = collected.size
             page.forEach { album -> collected.putIfAbsent(album.id, album) }
             val added = collected.size - before
-
             // End on a short page, an empty page, a page that only repeats ids already held
             // (server ignoring offset), or the page cap.
             if (page.isEmpty() || added == 0 || page.size < ALBUM_PAGE_SIZE) {
-                return collected.values.toList()
+                return AlbumFetch(collected.values.toList(), complete = true)
             }
             offset += ALBUM_PAGE_SIZE
         }
-        return collected.values.toList()
+        // Hitting the cap means the listing is not complete; never prune from it.
+        return AlbumFetch(collected.values.toList(), complete = false)
     }
 
+    /**
+     * Removes albums (and their pure server tracks) that are no longer in the selected
+     * folders. Downloads keep their rows and files, and local files are never touched.
+     */
+    private suspend fun pruneAlbumsOutside(keep: Set<String>) {
+        val existing = albumDao.allIds()
+        val stale = existing.filterNot { it in keep }
+        stale.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
+            runCatching { trackDao.deleteServerTracksByAlbumIds(chunk) }
+            runCatching { albumDao.deleteByIds(chunk) }
+        }
+    }
+
+
+    /**
+     * Collapses server-side duplicates that arrive under different ids (typically the same
+     * album scanned from two folders). Metadata is the identity: title, artist, album and
+     * whole-second duration. A downloaded copy outranks a stream, then bitrate and size.
+     * Local files are never touched.
+     */
+    private suspend fun dedupeServerTracks() {
+        val serverTracks = trackDao.all().filter { it.localUri == null }
+        if (serverTracks.size < 2) return
+        val keepers = HashMap<String, TrackEntity>()
+        val dropped = ArrayList<TrackEntity>()
+        serverTracks.forEach { track ->
+            val key = listOf(
+                track.title.trim().lowercase(),
+                track.artist.trim().lowercase(),
+                track.album.trim().lowercase(),
+                (track.durationMs / 1_000L).toString(),
+            ).joinToString("\u0000")
+            val current = keepers[key]
+            if (current == null) {
+                keepers[key] = track
+            } else if (isBetterCopy(track, current)) {
+                dropped += current
+                keepers[key] = track
+            } else {
+                dropped += track
+            }
+        }
+        if (dropped.isEmpty()) return
+        val albumIds = HashSet<String>()
+        dropped.forEach { track ->
+            runCatching { trackDao.deleteById(track.id) }
+            track.albumId?.let(albumIds::add)
+        }
+        albumIds.forEach { albumId ->
+            runCatching {
+                if (trackDao.countByAlbum(albumId) == 0) albumDao.deleteByIds(listOf(albumId))
+            }
+        }
+    }
+
+    private fun isBetterCopy(candidate: TrackEntity, current: TrackEntity): Boolean {
+        val candidateDownloaded = candidate.localUri != null
+        val currentDownloaded = current.localUri != null
+        if (candidateDownloaded != currentDownloaded) return candidateDownloaded
+        val candidateRate = candidate.bitrateKbps ?: 0
+        val currentRate = current.bitrateKbps ?: 0
+        if (candidateRate != currentRate) return candidateRate > currentRate
+        return (candidate.sizeBytes ?: 0L) > (current.sizeBytes ?: 0L)
+    }
     private suspend fun albumsPerArtist(artists: List<ArtistDto>): List<AlbumDto> {
         val collected = LinkedHashMap<String, AlbumDto>()
         artists.forEach { artist ->
