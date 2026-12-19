@@ -388,6 +388,13 @@ fun LibraryScreen(
                             }?.track?.isFavorite == true
                             viewModel.onIntent(LibraryIntent.ToggleFavorite(id, !current))
                         },
+                        onAddToPlaylist = { track ->
+                            val id = track.canonicalId ?: track.uri
+                            val serverId = state.tracks.firstOrNull {
+                                it.track.id == id || it.track.localUri == track.uri
+                            }?.track?.id
+                            addToPlaylistIds = listOf(serverId ?: id)
+                        },
                     )
                     LibrarySection.ALBUMS -> AlbumsContent(
                         state = state,

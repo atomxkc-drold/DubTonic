@@ -22,6 +22,10 @@ interface TrackDao {
     @Query("SELECT COUNT(*) FROM tracks")
     fun observeCount(): Flow<Int>
 
+    /** YouTube rows the user marked as a favourite, for the heart in the YT lists. */
+    @Query("SELECT id FROM tracks WHERE id LIKE 'yt:%' AND isFavorite = 1")
+    fun observeYoutubeFavoriteIds(): Flow<List<String>>
+
     /** Downloads live under filesDir/downloads; this is the "cache" share of the dial. */
     @Query("SELECT COUNT(*) FROM tracks WHERE localUri LIKE '%/downloads/%'")
     fun observeDownloadCount(): Flow<Int>

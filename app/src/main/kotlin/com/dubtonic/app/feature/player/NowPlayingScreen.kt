@@ -616,7 +616,7 @@ fun NowPlayingScreen(
                 QuickAction(
                     icon = PlayerIcons.PlaylistAdd,
                     description = "Add to playlist",
-                    enabled = track?.subsonicId != null,
+                    enabled = track != null,
                     onClick = { showAddToPlaylist = true },
                 )
                 DeviceQuickAction(

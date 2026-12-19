@@ -28,6 +28,9 @@ The badge is the only place the source should show.
 - **No duplicate rows.** If the server exposes several music folders, Settings lets you choose
   which ones feed the library. Overlapping scans are also merged by title, artist, album and
   duration, keeping the best copy (a download outranks a stream).
+- **The same actions everywhere.** A YouTube or on-device row has the same menu as a server
+  song: favourite, play next, add to queue, add to playlist. Now Playing's heart, playlist
+  button and related-mix sparkle work for all three sources.
 - **A real player.** Media3 / ExoPlayer with a MediaSession, queue, shuffle, repeat, gapless
   playback, headset controls, a notification and a mini player. Bluetooth codecs and USB DACs
   are reported in the UI.

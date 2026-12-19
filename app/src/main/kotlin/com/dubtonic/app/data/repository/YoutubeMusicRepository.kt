@@ -15,6 +15,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
@@ -96,6 +97,14 @@ class YoutubeMusicRepository @Inject constructor(
     }
 
     suspend fun remember(item: YoutubeTrack): Track = rememberAll(listOf(item)).first()
+
+    /** Favourite ids among remembered YouTube rows, so lists can draw a filled heart. */
+    fun observeFavoriteIds(): kotlinx.coroutines.flow.Flow<Set<String>> =
+        trackDao.observeYoutubeFavoriteIds().map { it.toSet() }
+
+    suspend fun setFavorite(mediaId: String, favorite: Boolean) {
+        trackDao.setFavorite(mediaId, favorite)
+    }
 
     fun toTrack(item: YoutubeTrack, now: Long = System.currentTimeMillis()): Track = Track(
         id = item.mediaId,

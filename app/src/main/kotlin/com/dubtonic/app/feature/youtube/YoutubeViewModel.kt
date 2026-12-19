@@ -13,8 +13,10 @@ import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -49,6 +51,14 @@ class YoutubeViewModel @Inject constructor(
     val state: StateFlow<YoutubeUiState> = _state.asStateFlow()
 
     private var searchJob: Job? = null
+
+    /** Filled hearts for the YT lists; the rows live in the shared tracks table. */
+    val favoriteIds: StateFlow<Set<String>> = repository.observeFavoriteIds()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    private val _playlistTrackId = MutableStateFlow<String?>(null)
+    /** Set while the Add-to-playlist sheet is open for a YouTube song. */
+    val playlistTrackId: StateFlow<String?> = _playlistTrackId.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -150,6 +160,34 @@ class YoutubeViewModel @Inject constructor(
         if (queue.isEmpty()) return
         queueFrom(queue, queue.first())
     }
+
+    fun toggleFavorite(track: YoutubeTrack) = viewModelScope.launch {
+        val remembered = repository.remember(track)
+        repository.setFavorite(remembered.id, !remembered.isFavorite)
+    }
+
+    fun playNext(track: YoutubeTrack) = viewModelScope.launch {
+        val remembered = repository.remember(track)
+        connection.playNext(listOf(remembered.toMediaItem(remembered.coverArtUri())))
+    }
+
+    fun addToQueue(track: YoutubeTrack) = viewModelScope.launch {
+        val remembered = repository.remember(track)
+        connection.addToQueue(listOf(remembered.toMediaItem(remembered.coverArtUri())))
+    }
+
+    /** Remembers the row first, so the playlist add can resolve its media id. */
+    fun requestAddToPlaylist(track: YoutubeTrack) = viewModelScope.launch {
+        repository.remember(track)
+        _playlistTrackId.value = track.mediaId
+    }
+
+    fun clearPlaylistRequest() {
+        _playlistTrackId.value = null
+    }
+
+    private fun com.dubtonic.app.core.model.Track.coverArtUri() =
+        coverArtId?.takeIf { it.isNotBlank() }?.toUri()
 
     /** Called after the settings dialog saves cookies, so the screen fills without a restart. */
     fun onCookiesImported() {

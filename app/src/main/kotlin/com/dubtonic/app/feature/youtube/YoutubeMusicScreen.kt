@@ -33,10 +33,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +76,7 @@ import com.dubtonic.app.core.model.AudioSourceType
 import com.dubtonic.app.data.remote.youtube.YoutubePlaylist
 import com.dubtonic.app.data.remote.youtube.YoutubeTrack
 import com.dubtonic.app.feature.player.MiniPlayer
+import com.dubtonic.app.feature.playlist.AddToPlaylistSheet
 import com.dubtonic.app.feature.player.PlayerViewModel
 import com.dubtonic.app.feature.player.isHiResPlayback
 import com.dubtonic.app.ui.chrome.AppBlack
@@ -84,6 +90,7 @@ import com.dubtonic.app.ui.components.MatteFrostedCard
 import com.dubtonic.app.ui.components.MatteHeaderPill
 import com.dubtonic.app.ui.components.MatteIconPill
 import com.dubtonic.app.ui.components.mattePress
+import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.icons.YtMusicMark
 import com.dubtonic.app.ui.theme.MatteTokens
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -129,6 +136,8 @@ fun YoutubeMusicScreen(
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
+    val playlistTrackId by viewModel.playlistTrackId.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val details by playerViewModel.details.collectAsStateWithLifecycle()
     val localTrack by playerViewModel.localTrack.collectAsStateWithLifecycle()
@@ -275,6 +284,11 @@ fun YoutubeMusicScreen(
                             error = state.playlistError,
                             onPlayAll = viewModel::playAllPlaylist,
                             onPlay = viewModel::playPlaylistTrack,
+                            favoriteIds = favoriteIds,
+                            onFavorite = viewModel::toggleFavorite,
+                            onPlayNext = viewModel::playNext,
+                            onAddToQueue = viewModel::addToQueue,
+                            onAddToPlaylist = viewModel::requestAddToPlaylist,
                         )
                     } else {
                         when (tab) {
@@ -291,9 +305,20 @@ fun YoutubeMusicScreen(
                                 onClear = viewModel::clearSearch,
                                 onPlay = viewModel::playSearchResult,
                                 onPlayAll = viewModel::playAllSearchResults,
+                                favoriteIds = favoriteIds,
+                                onFavorite = viewModel::toggleFavorite,
+                                onPlayNext = viewModel::playNext,
+                                onAddToQueue = viewModel::addToQueue,
+                                onAddToPlaylist = viewModel::requestAddToPlaylist,
                             )
                         }
                     }
+                }
+                playlistTrackId?.let { mediaId ->
+                    AddToPlaylistSheet(
+                        trackIds = listOf(mediaId),
+                        onDismiss = viewModel::clearPlaylistRequest,
+                    )
                 }
             }
         }
@@ -499,6 +524,11 @@ private fun PlaylistBody(
     error: String?,
     onPlayAll: () -> Unit,
     onPlay: (YoutubeTrack) -> Unit,
+    favoriteIds: Set<String>,
+    onFavorite: (YoutubeTrack) -> Unit,
+    onPlayNext: (YoutubeTrack) -> Unit,
+    onAddToQueue: (YoutubeTrack) -> Unit,
+    onAddToPlaylist: (YoutubeTrack) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp)) {
         Row(
@@ -550,6 +580,11 @@ private fun PlaylistBody(
                     TrackRow(
                         index = tracks.indexOf(track) + 1,
                         track = track,
+                        favorite = track.mediaId in favoriteIds,
+                        onFavorite = { onFavorite(track) },
+                        onPlayNext = { onPlayNext(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) },
                         onClick = { onPlay(track) },
                     )
                 }
@@ -566,6 +601,11 @@ private fun SearchBody(
     onClear: () -> Unit,
     onPlay: (YoutubeTrack) -> Unit,
     onPlayAll: () -> Unit,
+    favoriteIds: Set<String>,
+    onFavorite: (YoutubeTrack) -> Unit,
+    onPlayNext: (YoutubeTrack) -> Unit,
+    onAddToQueue: (YoutubeTrack) -> Unit,
+    onAddToPlaylist: (YoutubeTrack) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         SearchField(
@@ -610,6 +650,11 @@ private fun SearchBody(
                     TrackRow(
                         index = null,
                         track = track,
+                        favorite = track.mediaId in favoriteIds,
+                        onFavorite = { onFavorite(track) },
+                        onPlayNext = { onPlayNext(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) },
                         onClick = { onPlay(track) },
                     )
                 }
@@ -622,11 +667,17 @@ private fun SearchBody(
 private fun TrackRow(
     index: Int?,
     track: YoutubeTrack,
+    favorite: Boolean,
+    onFavorite: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(18.dp)
     val transparency = LocalPillTransparency.current
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -695,6 +746,63 @@ private fun TrackRow(
                 color = ytMuted(),
                 style = MaterialTheme.typography.labelSmall,
             )
+        }
+        Box {
+            IconButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = "Song options",
+                    tint = ytMuted(),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                containerColor = ytGlass(),
+            ) {
+                DropdownMenuItem(
+                    text = { Text(if (favorite) "Remove favourite" else "Add to favourites") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            contentDescription = null,
+                            tint = if (favorite) Color(0xFFFFC107) else ytInk(),
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onFavorite()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Play next") },
+                    leadingIcon = { Icon(PlayerIcons.SkipNext, null, tint = ytInk()) },
+                    onClick = {
+                        menuOpen = false
+                        onPlayNext()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Add to queue") },
+                    leadingIcon = { Icon(PlayerIcons.Queue, null, tint = ytInk()) },
+                    onClick = {
+                        menuOpen = false
+                        onAddToQueue()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Add to playlist") },
+                    leadingIcon = { Icon(PlayerIcons.PlaylistAdd, null, tint = ytInk()) },
+                    onClick = {
+                        menuOpen = false
+                        onAddToPlaylist()
+                    },
+                )
+            }
         }
     }
 }

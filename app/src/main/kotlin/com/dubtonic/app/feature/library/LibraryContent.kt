@@ -139,6 +139,7 @@ internal fun ColumnScope.LocalTracksContent(
     onPlayNext: (LocalTrack) -> Unit = onQueue,
     isFavorite: (LocalTrack) -> Boolean = { false },
     onFavorite: (LocalTrack) -> Unit = {},
+    onAddToPlaylist: (LocalTrack) -> Unit = {},
 ) {
     val playNext = swipeRightAction ==
         com.dubtonic.app.domain.settings.SwipeRightAction.PLAY_NEXT
@@ -180,6 +181,7 @@ internal fun ColumnScope.LocalTracksContent(
         itemsIndexed(items = tracks, key = { _, track -> track.uri }) { index, track ->
             val shape = PillShape
             val playing = currentIsPlaying && currentTrackId == (track.canonicalId ?: track.uri)
+            var menuOpen by remember(track.uri) { mutableStateOf(false) }
             SwipeToQueue(
                 enabled = swipeToQueue,
                 onQueue = { if (playNext) onPlayNext(track) else onQueue(track) },
@@ -258,6 +260,54 @@ internal fun ColumnScope.LocalTracksContent(
                             },
                             modifier = Modifier.size(18.dp),
                         )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = "Song options",
+                                tint = InkText.copy(alpha = 0.5f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            containerColor = MenuSurface,
+                            shape = MenuShape,
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Play next", color = InkText) },
+                                leadingIcon = {
+                                    Icon(PlayerIcons.SkipNext, null, tint = InkText)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onPlayNext(track)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add to queue", color = InkText) },
+                                leadingIcon = { Icon(PlayerIcons.Queue, null, tint = InkText) },
+                                onClick = {
+                                    menuOpen = false
+                                    onQueue(track)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add to playlist", color = InkText) },
+                                leadingIcon = {
+                                    Icon(PlayerIcons.PlaylistAdd, null, tint = InkText)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onAddToPlaylist(track)
+                                },
+                            )
+                        }
                     }
                     SourcePill(
                         source = com.dubtonic.app.core.model.PlaybackSource.LOCAL,

@@ -400,19 +400,42 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun relatedRecommendations(): List<Track> {
-        val seedId = playback.value.trackId.ifBlank { details.value?.playbackId.orEmpty() }
+        val seedTrack = details.value
+        val seedId = playback.value.trackId.ifBlank { seedTrack?.playbackId.orEmpty() }
         val all = library.value
-        if (seedId.isBlank() || all.isEmpty()) return emptyList()
+        if (all.isEmpty()) return emptyList()
         // buildSonicFlow starts from the seed and then walks to the nearest neighbours.
         // One extra slot so the seed itself can be dropped from the queue.
-        val flow = buildSonicFlow(
-            tracks = all,
-            seedId = seedId,
-            maxTracks = RELATED_MIX_SIZE + 1,
-            seed = System.currentTimeMillis(),
-        )
-        if (flow.firstOrNull()?.isPlayedAs(seedId) != true) return emptyList()
-        return flow.drop(1).take(RELATED_MIX_SIZE)
+        if (seedId.isNotBlank()) {
+            val flow = buildSonicFlow(
+                tracks = all,
+                seedId = seedId,
+                maxTracks = RELATED_MIX_SIZE + 1,
+                seed = System.currentTimeMillis(),
+            )
+            if (flow.firstOrNull()?.isPlayedAs(seedId) == true) {
+                return flow.drop(1).take(RELATED_MIX_SIZE)
+            }
+        }
+        // A YouTube or just-added local row may not be merged into the index yet. Rank the
+        // library by the same artist and album instead of leaving Related dead.
+        val artist = seedTrack?.artist?.trim()?.lowercase().orEmpty()
+        val album = seedTrack?.album?.trim()?.lowercase().orEmpty()
+        val ranked = all.asSequence()
+            .distinctBy { it.canonicalId ?: it.id }
+            .filterNot { it.isPlayedAs(seedId) }
+            .sortedWith(
+                compareByDescending<Track> {
+                    artist.isNotEmpty() && it.artist.trim().lowercase() == artist
+                }
+                    .thenByDescending<Track> {
+                        album.isNotEmpty() && it.album.trim().lowercase() == album
+                    }
+                    .thenBy { it.id },
+            )
+            .take(RELATED_MIX_SIZE)
+            .toList()
+        return ranked.ifEmpty { all.shuffled().take(RELATED_MIX_SIZE) }
     }
 
     private fun artworkUri(track: Track): Uri? =
