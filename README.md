@@ -7,6 +7,7 @@
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack-Compose-4285F4?logo=jetpackcompose&logoColor=white">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-ExoPlayer-FF8A1E">
+  <a href="https://github.com/atomxkc-drold/DubTonic/actions/workflows/android.yml"><img alt="Android CI" src="https://github.com/atomxkc-drold/DubTonic/actions/workflows/android.yml/badge.svg"></a>
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg">
   <img alt="Version" src="https://img.shields.io/badge/version-0.1.0-2C39C8">
 </p>
