@@ -24,6 +24,9 @@ interface AlbumDao {
     @Query("SELECT * FROM albums")
     suspend fun all(): List<AlbumEntity>
 
+    @Query("SELECT COUNT(*) FROM albums WHERE lastSyncedAtMs = 0")
+    suspend fun countUnsynced(): Int
+
     /**
      * Marks every album without tracks as never synced, so a sync interrupted halfway
      * resumes with those albums instead of treating the metadata row as finished work.

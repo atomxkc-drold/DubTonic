@@ -718,7 +718,10 @@ class SubsonicMusicRepository @Inject constructor(
             val recentlySynced = existingAlbums.values
                 .filter { it.lastSyncedAtMs >= refreshCutoff }
                 .mapTo(HashSet()) { it.id }
-            val albumsToFetch = uniqueAlbums.filter { it.id !in recentlySynced }
+            val pending = uniqueAlbums.filter { it.id !in recentlySynced }
+            // Keep one run inside the server's comfort zone; the coordinator queues the
+            // next batch while the library still has albums without songs.
+            val albumsToFetch = pending.take(ALBUM_BATCH)
             // Upsert the whole album index first, but keep each row's "details synced" stamp.
             uniqueAlbums.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
                 runCatching {
@@ -791,6 +794,7 @@ class SubsonicMusicRepository @Inject constructor(
                 albums = albumCount,
                 tracks = trackCount,
                 failedAlbums = failedAlbums,
+                pendingAlbums = runCatching { albumDao.countUnsynced() }.getOrDefault(0),
             )
         }
     }
@@ -1241,13 +1245,15 @@ class SubsonicMusicRepository @Inject constructor(
         const val MAX_ARTIST_PAGES = 20
         const val MAX_ALBUM_PAGES = 200
         const val UPSERT_CHUNK_SIZE = 500
-        const val ALBUM_FETCH_CONCURRENCY = 2
+        const val ALBUM_FETCH_CONCURRENCY = 1
         /** Details for an album are refreshed at most this often. */
         const val ALBUM_REFRESH_MS = 6L * 60L * 60L * 1_000L
-        /** Space between detail requests inside the two-permit gate. */
-        const val ALBUM_REQUEST_GAP_MS = 80L
-        const val ALBUM_DETAIL_ATTEMPTS = 3
-        const val ALBUM_RETRY_BASE_MS = 1_500L
+        /** Roughly 66 album requests a minute, under a typical 100/min proxy limit. */
+        const val ALBUM_REQUEST_GAP_MS = 900L
+        const val ALBUM_DETAIL_ATTEMPTS = 2
+        const val ALBUM_RETRY_BASE_MS = 8_000L
+        /** Albums per run, sized to finish inside a WorkManager window. */
+        const val ALBUM_BATCH = 450
         const val PLAYLIST_FETCH_CONCURRENCY = 3
         const val COPY_BUFFER_BYTES = 64 * 1024
         const val PROGRESS_INTERVAL_MS = 200L

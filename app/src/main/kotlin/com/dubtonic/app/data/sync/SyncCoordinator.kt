@@ -36,41 +36,55 @@ class SyncCoordinator @Inject constructor(
     fun start() {
         if (_state.value.running) return
         scope.launch {
-            _state.value = SyncState(running = true, message = "Syncing library…")
-            val result = runCatching {
-                repository.syncLibrary { done, total ->
+            var finalMessage: String? = null
+            while (true) {
+                _state.value = SyncState(running = true, message = "Syncing library…")
+                val result = runCatching {
+                    repository.syncLibrary { done, total ->
+                        _state.value = SyncState(
+                            running = true,
+                            message = "Syncing library… $done/$total albums",
+                        )
+                    }
+                }
+                val outcome = result.getOrNull()
+                val summary = (outcome as? AppResult.Success)?.value
+                finalMessage = result.fold(
+                    onSuccess = { value ->
+                        when (value) {
+                            is AppResult.Success -> {
+                                val failed = value.value.failedAlbums
+                                "Synced ${value.value.tracks} tracks from " +
+                                    "${value.value.albums} albums" +
+                                    if (failed > 0) {
+                                        " · ${failed} albums will retry next sync"
+                                    } else {
+                                        ""
+                                    }
+                            }
+                            is AppResult.Failure -> value.error.message
+                        }
+                    },
+                    onFailure = { it.message ?: "Sync failed" },
+                )
+                // More albums are waiting and this batch had no failures: keep going.
+                if (summary != null && summary.pendingAlbums > 0 && summary.failedAlbums == 0) {
                     _state.value = SyncState(
                         running = true,
-                        message = "Syncing library… $done/$total albums",
+                        message = "$finalMessage · ${summary.pendingAlbums} albums left",
                     )
+                    delay(2_000)
+                    continue
                 }
+                _state.value = SyncState(running = false, message = finalMessage)
+                break
             }
-            val message = result.fold(
-                onSuccess = { outcome ->
-                    when (outcome) {
-                        is AppResult.Success -> {
-                            val failed = outcome.value.failedAlbums
-                            "Synced ${outcome.value.tracks} tracks from " +
-                                "${outcome.value.albums} albums" +
-                                if (failed > 0) {
-                                    " · ${failed} albums will retry next sync"
-                                } else {
-                                    ""
-                                }
-                        }
-                        is AppResult.Failure -> outcome.error.message
-                    }
-                },
-                onFailure = { it.message ?: "Sync failed" },
-            )
-            _state.value = SyncState(running = false, message = message)
             delay(DONE_VISIBLE_MS)
-            if (_state.value.message == message) {
+            if (_state.value.message == finalMessage) {
                 _state.value = SyncState(running = false, message = null)
             }
         }
     }
-
     private companion object {
         const val DONE_VISIBLE_MS = 5_000L
     }

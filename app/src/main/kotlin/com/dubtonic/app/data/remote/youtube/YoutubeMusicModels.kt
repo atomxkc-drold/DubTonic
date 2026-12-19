@@ -42,6 +42,8 @@ data class YoutubeAudioStream(
     val bitrate: Int,
     val itag: Int,
     val client: String,
+    /** UA of the InnerTube client that produced this URL; googlevideo checks it. */
+    val userAgent: String = "",
     /** Reported by the adaptive format; null when the client omits it. */
     val sampleRateHz: Int? = null,
     val channels: Int? = null,

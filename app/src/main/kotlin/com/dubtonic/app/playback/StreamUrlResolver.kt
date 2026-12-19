@@ -90,10 +90,19 @@ class StreamUrlResolver @Inject constructor(
                 "mime=${stream.mimeType} bitrate=${stream.bitrate}",
         )
         youtubeMusic.noteStream(videoId, stream)
-        return dataSpec.buildUpon()
+        val resolved = dataSpec.buildUpon()
             .setUri(stream.url)
             .setKey("dubtonic-yt|$videoId|${stream.itag}")
             .build()
+        // googlevideo ties the signed URL to the client that requested it. The player's
+        // datasource used to send the generic "DubTonic" agent, which the CDN answers with
+        // 500; send the matching InnerTube client agent and the Music referer instead.
+        val headers = buildMap {
+            if (stream.userAgent.isNotBlank()) put("User-Agent", stream.userAgent)
+            put("Referer", "https://music.youtube.com/")
+            put("Origin", "https://music.youtube.com")
+        }
+        return resolved.withRequestHeaders(headers)
     }
 
     /**

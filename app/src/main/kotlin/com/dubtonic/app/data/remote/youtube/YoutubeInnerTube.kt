@@ -174,7 +174,7 @@ class YoutubeInnerTube @Inject constructor(
                     lastReason = response.obj("playabilityStatus")?.str("reason") ?: status
                     continue
                 }
-                val stream = response.audioStream(client.name)
+                val stream = response.audioStream(client)
                 if (stream != null) return stream
             }
             // A 400 with no playability reason usually means the cached visitor id was
@@ -399,7 +399,7 @@ class YoutubeInnerTube @Inject constructor(
         )
     }
 
-    private fun JsonObject.audioStream(client: String): YoutubeAudioStream? {
+    private fun JsonObject.audioStream(client: PlayerClient): YoutubeAudioStream? {
         val streaming = obj("streamingData") ?: return null
         val formats = streaming.arr("adaptiveFormats")
             ?: streaming.arr("formats")
@@ -412,7 +412,16 @@ class YoutubeInnerTube @Inject constructor(
             val itag = element.str("itag")?.toIntOrNull() ?: 0
             val sampleRate = element.str("sampleRate")?.toIntOrNull()
             val channels = element.str("audioChannels")?.toIntOrNull()
-            YoutubeAudioStream(url, mime, bitrate, itag, client, sampleRate, channels)
+            YoutubeAudioStream(
+                url = url,
+                mimeType = mime,
+                bitrate = bitrate,
+                itag = itag,
+                client = client.name,
+                userAgent = client.userAgent,
+                sampleRateHz = sampleRate,
+                channels = channels,
+            )
         }.maxByOrNull { it.bitrate }
     }
 
@@ -489,7 +498,21 @@ class YoutubeInnerTube @Inject constructor(
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         val VISITOR_PATTERN = Regex("\"visitorData\":\"([^\"]+)\"")
 
+        // IOS_PRODUCER first: its audio URLs still serve with a plain Range request.
+        // VISIONOS can answer "OK" but hand out URLs that googlevideo rejects with 500,
+        // so it stays only as a fallback for videos the iOS client cannot see.
         val PLAYER_CLIENTS = listOf(
+            PlayerClient(
+                name = "IOS_PRODUCER",
+                headerName = "92",
+                version = "0.147.945",
+                deviceMake = "Apple",
+                deviceModel = "iPhone16,2",
+                osName = "iPhone",
+                osVersion = "18.3.2.22D82",
+                userAgent = "com.google.ios.youtubeproducer/0.147.945 " +
+                    "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            ),
             PlayerClient(
                 name = "VISIONOS",
                 headerName = "101",
@@ -501,17 +524,6 @@ class YoutubeInnerTube @Inject constructor(
                 userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) " +
                     "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 " +
                     "Safari/605.1.15",
-            ),
-            PlayerClient(
-                name = "IOS_PRODUCER",
-                headerName = "92",
-                version = "0.147.945",
-                deviceMake = "Apple",
-                deviceModel = "iPhone16,2",
-                osName = "iPhone",
-                osVersion = "18.3.2.22D82",
-                userAgent = "com.google.ios.youtubeproducer/0.147.945 " +
-                    "(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
             ),
         )
     }
