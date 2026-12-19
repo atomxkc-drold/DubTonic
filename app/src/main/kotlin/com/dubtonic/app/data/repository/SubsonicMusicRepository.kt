@@ -659,7 +659,9 @@ class SubsonicMusicRepository @Inject constructor(
         return AppResult.Failure(AppError.NotConfigured("No playable source for this track"))
     }
 
-    override suspend fun syncLibrary(): AppResult<SyncSummary> = syncMutex.withLock {
+    override suspend fun syncLibrary(
+        onProgress: (done: Int, total: Int) -> Unit,
+    ): AppResult<SyncSummary> = syncMutex.withLock {
         if (settings.settings.value.ui.privacyKillSwitch) {
             return@withLock AppResult.Failure(
                 AppError.Network("Privacy mode blocks library metadata sync"),
@@ -744,7 +746,10 @@ class SubsonicMusicRepository @Inject constructor(
                             .filter { it.isDir != true }
                             .distinctBy { it.id }
                         if (songs.isEmpty()) {
-                            albumsFailed.incrementAndGet()
+                            val done = albumsDone.get() + albumsFailed.incrementAndGet()
+                            if (done % 8 == 0 || done >= albumsToFetch.size) {
+                                onProgress(done, albumsToFetch.size)
+                            }
                             return@launch
                         }
                         // Only now is the album row considered synced; a failed or empty
@@ -760,7 +765,10 @@ class SubsonicMusicRepository @Inject constructor(
                             trackDao.upsertSynced(songs.map { it.toTrack(now).toEntity() })
                         }.onSuccess {
                             tracksDone.addAndGet(songs.size)
-                            albumsDone.incrementAndGet()
+                            val done = albumsDone.incrementAndGet() + albumsFailed.get()
+                            if (done % 8 == 0 || done >= albumsToFetch.size) {
+                                onProgress(done, albumsToFetch.size)
+                            }
                         }
                     }
                 }.joinAll()

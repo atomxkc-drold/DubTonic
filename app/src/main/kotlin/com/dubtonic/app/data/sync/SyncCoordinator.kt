@@ -37,7 +37,14 @@ class SyncCoordinator @Inject constructor(
         if (_state.value.running) return
         scope.launch {
             _state.value = SyncState(running = true, message = "Syncing library…")
-            val result = runCatching { repository.syncLibrary() }
+            val result = runCatching {
+                repository.syncLibrary { done, total ->
+                    _state.value = SyncState(
+                        running = true,
+                        message = "Syncing library… $done/$total albums",
+                    )
+                }
+            }
             val message = result.fold(
                 onSuccess = { outcome ->
                     when (outcome) {

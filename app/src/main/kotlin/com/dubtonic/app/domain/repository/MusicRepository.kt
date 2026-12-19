@@ -128,7 +128,13 @@ interface MusicRepository {
      */
     suspend fun resolvePlayback(mediaId: String): AppResult<PlaybackResolution>
 
-    suspend fun syncLibrary(): AppResult<SyncSummary>
+    /**
+     * Pulls the server library into Room. [onProgress] receives completed albums and the
+     * number queued for this run, so a long first crawl can show real progress.
+     */
+    suspend fun syncLibrary(
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): AppResult<SyncSummary>
 
     suspend fun toggleFavorite(trackId: String, favorite: Boolean)
 
