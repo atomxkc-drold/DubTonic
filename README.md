@@ -54,9 +54,26 @@ The badge is the only place the source should show.
 - **Matte, not glossy.** A frosted-surface design system with diffused shadows, capsule geometry,
   an ambient album-colour wash, and light/dark themes plus saved looks.
 
-<p align="center">
-  <img src="docs/home.png" alt="DubTonic Home: one storage card for server, local files, cache and artwork" width="420">
-</p>
+## Screens
+
+Album art drives the ambient colour, so the same layout reads green, amber or olive.
+Light and dark are the same design on a different canvas.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screens/home-dark-green.jpg" width="240"><br><sub>Home · dark · green</sub></td>
+    <td align="center"><img src="docs/screens/home-dark-amber.jpg" width="240"><br><sub>Home · dark · amber</sub></td>
+    <td align="center"><img src="docs/screens/home-dark-olive.jpg" width="240"><br><sub>Home · dark · olive</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screens/now-playing-dark.jpg" width="240"><br><sub>Now Playing · dark</sub></td>
+    <td align="center"><img src="docs/screens/now-playing-light.jpg" width="240"><br><sub>Now Playing · light</sub></td>
+    <td align="center"><img src="docs/screens/home-light-storage.jpg" width="240"><br><sub>Home · light · storage</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="3"><img src="docs/screens/home-light-top10.jpg" width="240"><br><sub>Home · light · Top 10</sub></td>
+  </tr>
+</table>
 
 ## Getting started
 
