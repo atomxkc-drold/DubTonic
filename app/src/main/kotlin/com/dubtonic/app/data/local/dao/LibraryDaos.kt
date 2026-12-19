@@ -21,6 +21,19 @@ interface AlbumDao {
     @Query("SELECT id FROM albums")
     suspend fun allIds(): List<String>
 
+    @Query("SELECT * FROM albums")
+    suspend fun all(): List<AlbumEntity>
+
+    /**
+     * Marks every album without tracks as never synced, so a sync interrupted halfway
+     * resumes with those albums instead of treating the metadata row as finished work.
+     */
+    @Query(
+        "UPDATE albums SET lastSyncedAtMs = 0 WHERE id NOT IN " +
+            "(SELECT DISTINCT albumId FROM tracks WHERE albumId IS NOT NULL)"
+    )
+    suspend fun resetAlbumsWithoutTracks()
+
     @Upsert
     suspend fun upsertAll(albums: List<AlbumEntity>)
 

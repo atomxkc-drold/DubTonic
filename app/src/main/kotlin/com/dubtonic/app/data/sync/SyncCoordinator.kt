@@ -41,9 +41,16 @@ class SyncCoordinator @Inject constructor(
             val message = result.fold(
                 onSuccess = { outcome ->
                     when (outcome) {
-                        is AppResult.Success ->
+                        is AppResult.Success -> {
+                            val failed = outcome.value.failedAlbums
                             "Synced ${outcome.value.tracks} tracks from " +
-                                "${outcome.value.albums} albums"
+                                "${outcome.value.albums} albums" +
+                                if (failed > 0) {
+                                    " · ${failed} albums will retry next sync"
+                                } else {
+                                    ""
+                                }
+                        }
                         is AppResult.Failure -> outcome.error.message
                     }
                 },

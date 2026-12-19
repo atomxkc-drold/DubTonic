@@ -17,6 +17,8 @@ data class SyncSummary(
     val artists: Int,
     val albums: Int,
     val tracks: Int,
+    /** Albums whose detail request failed this run; the next sync retries them. */
+    val failedAlbums: Int = 0,
 )
 
 /** The editable fields of a user-created playlist. */

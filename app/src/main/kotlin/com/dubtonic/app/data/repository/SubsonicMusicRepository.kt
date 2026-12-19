@@ -2,6 +2,7 @@ package com.dubtonic.app.data.repository
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.os.SystemClock
 import com.dubtonic.app.core.model.Album
 import com.dubtonic.app.core.model.Artist
@@ -41,9 +42,11 @@ import com.dubtonic.app.data.playlist.PlaylistCoverStore
 import com.dubtonic.app.data.remote.SubsonicApi
 import com.dubtonic.app.data.remote.SubsonicCredentialsStore
 import com.dubtonic.app.data.remote.SubsonicException
+import retrofit2.HttpException
 import com.dubtonic.app.data.remote.SubsonicUrls
 import com.dubtonic.app.data.remote.StreamUri
 import com.dubtonic.app.data.remote.dto.AlbumDto
+import com.dubtonic.app.data.remote.dto.AlbumWithSongsDto
 import com.dubtonic.app.data.remote.dto.ArtistDto
 import com.dubtonic.app.data.remote.subsonicCall
 import com.dubtonic.app.data.remote.toAlbum
@@ -68,9 +71,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,6 +115,9 @@ class SubsonicMusicRepository @Inject constructor(
     private val playlistCovers: PlaylistCoverStore,
     private val canonicalLibrary: CanonicalLibrary,
 ) : MusicRepository {
+    /** One sync at a time: the periodic worker and a manual sync used to overlap. */
+    private val syncMutex = Mutex()
+    private val detailFailuresLogged = java.util.concurrent.atomic.AtomicInteger()
 
     private val libraryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -650,12 +659,14 @@ class SubsonicMusicRepository @Inject constructor(
         return AppResult.Failure(AppError.NotConfigured("No playable source for this track"))
     }
 
-    override suspend fun syncLibrary(): AppResult<SyncSummary> {
+    override suspend fun syncLibrary(): AppResult<SyncSummary> = syncMutex.withLock {
         if (settings.settings.value.ui.privacyKillSwitch) {
-            return AppResult.Failure(AppError.Network("Privacy mode blocks library metadata sync"))
+            return@withLock AppResult.Failure(
+                AppError.Network("Privacy mode blocks library metadata sync"),
+            )
         }
         val now = System.currentTimeMillis()
-        return subsonicCall {
+        return@withLock subsonicCall {
             credentials.require()
 
             val indexedArtists = fetchAllArtists()
@@ -694,43 +705,69 @@ class SubsonicMusicRepository @Inject constructor(
 
             var albumCount = 0
             var trackCount = 0
+            var failedAlbums = 0
             val uniqueAlbums = albumSources.distinctBy { it.id }
-
-            // Album details are independent requests. Pulling them four at a time turns a
-            // serial N+1 crawl (one round trip per album) into a bounded parallel fetch,
-            // while the same host stays cached and connection reuse keeps TLS handshakes
-            // down. A single unreadable album is still skipped and counted.
+            // A row in `albums` is metadata, not proof that its songs ever arrived. Mark
+            // track-less albums as unsynced so an interrupted crawl resumes next run.
+            runCatching { albumDao.resetAlbumsWithoutTracks() }
+            val existingAlbums = runCatching { albumDao.all().associateBy { it.id } }
+                .getOrDefault(emptyMap())
+            val refreshCutoff = now - ALBUM_REFRESH_MS
+            val recentlySynced = existingAlbums.values
+                .filter { it.lastSyncedAtMs >= refreshCutoff }
+                .mapTo(HashSet()) { it.id }
+            val albumsToFetch = uniqueAlbums.filter { it.id !in recentlySynced }
+            // Upsert the whole album index first, but keep each row's "details synced" stamp.
+            uniqueAlbums.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
+                runCatching {
+                    albumDao.upsertAll(chunk.map { album ->
+                        val previous = existingAlbums[album.id]
+                        album.toAlbum(now).toEntity().copy(
+                            lastSyncedAtMs = previous?.lastSyncedAtMs ?: 0L,
+                            isFavorite = previous?.isFavorite ?: false,
+                        )
+                    })
+                }
+            }
+            // Album details are independent requests. Two at a time is gentler on the
+            // reverse proxy than four, while the gap keeps a big first crawl from looking
+            // like a burst. A failed album stays unsynced and is retried next time.
             val albumGate = Semaphore(ALBUM_FETCH_CONCURRENCY)
             val albumsDone = AtomicInteger()
             val tracksDone = AtomicInteger()
+            val albumsFailed = AtomicInteger()
             coroutineScope {
-                uniqueAlbums.map { album ->
+                albumsToFetch.map { album ->
                     launch(Dispatchers.IO) {
-                        runCatching { albumDao.upsertAll(listOf(album.toAlbum(now).toEntity())) }
-                            .onSuccess { albumsDone.incrementAndGet() }
-
-                        val detail = try {
-                            albumGate.withPermit {
-                                api.getAlbum(urls.rest("getAlbum"), album.id).validated().album
-                            }
-                        } catch (error: Exception) {
-                            null
-                        } ?: return@launch
-
-                        val songs = detail.song
+                        val detail = fetchAlbumDetail(album.id, albumGate)
+                        val songs = detail?.song.orEmpty()
                             .filter { it.isDir != true }
                             .distinctBy { it.id }
-                        if (songs.isEmpty()) return@launch
-
+                        if (songs.isEmpty()) {
+                            albumsFailed.incrementAndGet()
+                            return@launch
+                        }
+                        // Only now is the album row considered synced; a failed or empty
+                        // response leaves it eligible for the next run.
+                        runCatching {
+                            albumDao.upsertAll(
+                                listOf(
+                                    album.toAlbum(now).toEntity().copy(lastSyncedAtMs = now),
+                                ),
+                            )
+                        }
                         runCatching {
                             trackDao.upsertSynced(songs.map { it.toTrack(now).toEntity() })
-                        }.onSuccess { tracksDone.addAndGet(songs.size) }
+                        }.onSuccess {
+                            tracksDone.addAndGet(songs.size)
+                            albumsDone.incrementAndGet()
+                        }
                     }
                 }.joinAll()
             }
             albumCount = albumsDone.get()
             trackCount = tracksDone.get()
-
+            failedAlbums = albumsFailed.get()
             // Two server folders can expose the same file under different song and album
             // ids. Keep the best copy so the library lists one row per track.
             runCatching { dedupeServerTracks() }
@@ -745,10 +782,41 @@ class SubsonicMusicRepository @Inject constructor(
                 artists = allArtists.size,
                 albums = albumCount,
                 tracks = trackCount,
+                failedAlbums = failedAlbums,
             )
         }
     }
 
+
+    /**
+     * One album's songs, retried only for the two throttling signals a Subsonic server or a
+     * reverse proxy can send. Anything else is a miss for this run; the album stays
+     * unsynced and the next run picks it up.
+     */
+    private suspend fun fetchAlbumDetail(albumId: String, gate: Semaphore): AlbumWithSongsDto? {
+        repeat(ALBUM_DETAIL_ATTEMPTS) { attempt ->
+            try {
+                return gate.withPermit {
+                    if (ALBUM_REQUEST_GAP_MS > 0) delay(ALBUM_REQUEST_GAP_MS)
+                    api.getAlbum(urls.rest("getAlbum"), albumId).validated().album
+                }
+            } catch (error: Exception) {
+                if (detailFailuresLogged.getAndIncrement() < 6) {
+                    Log.w(
+                        "DubTonicSync",
+                        "getAlbum $albumId failed: ${error::class.simpleName}: ${error.message}",
+                        error,
+                    )
+                }
+                val throttled = (error as? SubsonicException)?.code == 50 ||
+                    (error as? HttpException)?.code() == 429 ||
+                    (error as? HttpException)?.code() == 503
+                if (!throttled || attempt == ALBUM_DETAIL_ATTEMPTS - 1) return null
+                delay(ALBUM_RETRY_BASE_MS * (attempt + 1))
+            }
+        }
+        return null
+    }
     /**
      * getArtists is not a paged endpoint: a server either returns the full index or honours
      * the window. Page only while a request actually adds new ids, and stop after that, so
@@ -1165,7 +1233,13 @@ class SubsonicMusicRepository @Inject constructor(
         const val MAX_ARTIST_PAGES = 20
         const val MAX_ALBUM_PAGES = 200
         const val UPSERT_CHUNK_SIZE = 500
-        const val ALBUM_FETCH_CONCURRENCY = 4
+        const val ALBUM_FETCH_CONCURRENCY = 2
+        /** Details for an album are refreshed at most this often. */
+        const val ALBUM_REFRESH_MS = 6L * 60L * 60L * 1_000L
+        /** Space between detail requests inside the two-permit gate. */
+        const val ALBUM_REQUEST_GAP_MS = 80L
+        const val ALBUM_DETAIL_ATTEMPTS = 3
+        const val ALBUM_RETRY_BASE_MS = 1_500L
         const val PLAYLIST_FETCH_CONCURRENCY = 3
         const val COPY_BUFFER_BYTES = 64 * 1024
         const val PROGRESS_INTERVAL_MS = 200L
