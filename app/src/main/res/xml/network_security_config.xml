@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTPS is the default. Cleartext stays permitted because Subsonic/Navidrome
+  boxes on a LAN are often http://192.168.x.x and Android cannot express
+  RFC1918 ranges in this file. New servers without a scheme still default
+  to https:// unless they look like a LAN host.
+-->
+<network-security-config>
+    <!-- Debug builds trust user-installed CAs (for example an HTTP proxy on a
+         LAN). Debug-overrides are ignored in release builds. -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">local</domain>
+        <domain includeSubdomains="true">lan</domain>
+        <domain includeSubdomains="true">home</domain>
+        <domain includeSubdomains="true">internal</domain>
+    </domain-config>
+</network-security-config>

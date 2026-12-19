@@ -1,0 +1,104 @@
+<p align="center">
+  <img src="docs/banner.png" alt="DubTonic — every source, one library" width="100%">
+</p>
+
+<p align="center">
+  <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white">
+  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack-Compose-4285F4?logo=jetpackcompose&logoColor=white">
+  <img alt="Media3" src="https://img.shields.io/badge/Media3-ExoPlayer-FF8A1E">
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0-2C39C8">
+</p>
+
+**DubTonic** is an Android music player for people whose library is spread across a Subsonic /
+Navidrome server, the files on their phone and YouTube Music. It treats all three as one
+collection: the same now playing screen, the same queue, the same search, the same storage
+report.
+
+The badge is the only place the source should show.
+
+## What it does
+
+- **One library.** Server songs are synced into Room for offline browsing; on-device folders are
+  scanned directly; YouTube Music is an embedded web surface for the catalogue the server cannot
+  hold. Canonical track ids merge a downloaded copy with its server row, so playback picks the
+  best source without asking.
+- **A real player.** Media3 / ExoPlayer with a MediaSession, queue, shuffle, repeat, gapless
+  playback, headset controls, a notification and a mini player. Bluetooth codecs and USB DACs
+  are reported in the UI.
+- **Audio that can be shaped.** Parametric 10-band EQ, ReplayGain (track or album), a live
+  spectrum visualiser, a compatibility mode that bypasses the DSP chain, and a fade at track
+  boundaries.
+- **A home wall, not a grid.** The hero responds to the time of day and the playing album's
+  palette. Shelves cover recently played, favourites, playlists and discovery; the Music Dial
+  turns the library's own years and genres into a playable ring.
+- **Mixes without a server.** Era dials, local vibe stacks and Sonic Flow generate queues from
+  the library itself — no smart-playlist plugin to install.
+- **Storage you can see.** One card splits server, local, stream cache and artwork into bars and
+  a ring, with a format breakdown for the collection.
+- **Matte, not glossy.** A frosted-surface design system with diffused shadows, capsule geometry,
+  an ambient album-colour wash, and light/dark themes plus saved looks.
+
+<p align="center">
+  <img src="docs/home.png" alt="DubTonic Home: one storage card for server, local files, cache and artwork" width="420">
+</p>
+
+## Getting started
+
+Requirements: JDK 17–21 and Android SDK platform 36.
+
+```bash
+git clone https://github.com/atomxkc-drold/DubTonic.git
+cd DubTonic
+echo "sdk.dir=$ANDROID_HOME" > local.properties
+./gradlew :app:assembleDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Debug builds use the
+application id `com.dubtonic.app.debug`, so they can sit next to a release install.
+
+Open **Settings → Server**, enter the base URL, username and password of any Subsonic-compatible
+server, then sync. Local folders are added under **Settings → Local files** through the system
+folder picker or a filesystem path. YouTube Music is optional and lives behind its own switch.
+
+## Architecture
+
+Single Gradle module, package `com.dubtonic.app`.
+
+```
+app/src/main/kotlin/com/dubtonic/app/
+  core/       DI modules, shared models, result types
+  domain/     repository interfaces, settings models
+  data/       Room, Subsonic API, DataStore, sync, cache, scrobbling
+  playback/   Media3 service, DSP chain, cache, stream resolution
+  feature/    Compose screens and ViewModels (home, library, player, ...)
+  ui/         theme, glass/chrome primitives, icons
+```
+
+- **Jetpack Compose** with Material 3 for all UI.
+- **Hilt + KSP** for dependency injection.
+- **Room** is the offline source of truth; the Subsonic API fills it.
+- **DataStore** stores typed settings as normalized JSON, with migrations and clamping.
+- **Media3** owns playback, the media session and the audio chain.
+- **Coil** handles artwork through the authenticated OkHttp client.
+
+## Privacy
+
+No analytics, no crash SDKs, no ads. Optional artist metadata (TheAudioDB, MusicBrainz, Last.fm)
+and ListenBrainz scrobbling are switches, not defaults that phone home. A privacy kill-switch can
+block every outbound request while cached artwork and local files keep working. Server
+credentials use a salted token and live in encrypted preferences, never in the repository.
+
+`local.properties` is ignored by git. If you build a fork, keep your API keys out of version
+control.
+
+## Status
+
+`0.1.0` is an active rebuild of the Flynx idea: a music player that behaves the same whatever the
+source is. Expect rough edges around release signing and store packaging; the debug build is the
+supported path today. Issues and focused pull requests are welcome.
+
+## License
+
+MIT © 2026 atomxkc-drold. See [LICENSE](LICENSE).

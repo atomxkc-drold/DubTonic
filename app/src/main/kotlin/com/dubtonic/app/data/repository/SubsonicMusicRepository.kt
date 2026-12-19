@@ -1,0 +1,1095 @@
+package com.dubtonic.app.data.repository
+
+import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import com.dubtonic.app.core.model.Album
+import com.dubtonic.app.core.model.Artist
+import com.dubtonic.app.core.model.AudioSourceType
+import com.dubtonic.app.core.model.DownloadProgress
+import com.dubtonic.app.core.model.PlayEvent
+import com.dubtonic.app.core.model.PlayStat
+import com.dubtonic.app.core.model.PlaybackResolution
+import com.dubtonic.app.core.model.Playlist
+import com.dubtonic.app.core.model.PlaylistAddOutcome
+import com.dubtonic.app.core.model.PlaylistExportTrack
+import com.dubtonic.app.core.model.Track
+import com.dubtonic.app.core.model.UnifiedTrack
+import com.dubtonic.app.core.result.AppError
+import com.dubtonic.app.core.result.AppResult
+import com.dubtonic.app.core.util.M3u8Writer
+import com.dubtonic.app.data.cache.AudioCacheEvictor
+import com.dubtonic.app.data.canonical.CanonicalKeys
+import com.dubtonic.app.data.canonical.CanonicalLibrary
+import com.dubtonic.app.data.canonical.CanonicalMerger
+import com.dubtonic.app.data.connectivity.ConnectivityMonitor
+import com.dubtonic.app.data.local.dao.AlbumDao
+import com.dubtonic.app.data.local.dao.ArtistDao
+import com.dubtonic.app.data.local.dao.PlayStatsDao
+import com.dubtonic.app.data.local.dao.PlaylistCoverRow
+import com.dubtonic.app.data.local.dao.PlaylistDao
+import com.dubtonic.app.data.local.dao.TrackDao
+import com.dubtonic.app.data.local.entity.PlayEventEntity
+import com.dubtonic.app.data.local.entity.PlayStatsEntity
+import com.dubtonic.app.data.local.entity.PlaylistEntity
+import com.dubtonic.app.data.local.ratingToHalves
+import com.dubtonic.app.data.local.ratingToServerStars
+import com.dubtonic.app.data.local.toEntity
+import com.dubtonic.app.data.local.toModel
+import com.dubtonic.app.data.playlist.PlaylistCoverStore
+import com.dubtonic.app.data.remote.SubsonicApi
+import com.dubtonic.app.data.remote.SubsonicCredentialsStore
+import com.dubtonic.app.data.remote.SubsonicException
+import com.dubtonic.app.data.remote.SubsonicUrls
+import com.dubtonic.app.data.remote.StreamUri
+import com.dubtonic.app.data.remote.dto.AlbumDto
+import com.dubtonic.app.data.remote.dto.ArtistDto
+import com.dubtonic.app.data.remote.subsonicCall
+import com.dubtonic.app.data.remote.toAlbum
+import com.dubtonic.app.data.remote.toArtist
+import com.dubtonic.app.data.remote.toPlaylist
+import com.dubtonic.app.data.remote.toTrack
+import com.dubtonic.app.data.remote.validated
+import com.dubtonic.app.domain.repository.MusicRepository
+import com.dubtonic.app.domain.repository.PlaylistSpec
+import com.dubtonic.app.domain.repository.SettingsRepository
+import com.dubtonic.app.domain.repository.SyncSummary
+import com.dubtonic.app.domain.settings.TranscodeProfile
+import com.dubtonic.app.feature.player.DownloadNotifier
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+@Singleton
+@OptIn(FlowPreview::class)
+class SubsonicMusicRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val trackDao: TrackDao,
+    private val albumDao: AlbumDao,
+    private val artistDao: ArtistDao,
+    private val playlistDao: PlaylistDao,
+    private val playStatsDao: PlayStatsDao,
+    private val api: SubsonicApi,
+    private val urls: SubsonicUrls,
+    private val credentials: SubsonicCredentialsStore,
+    private val settings: SettingsRepository,
+    private val connectivity: ConnectivityMonitor,
+    private val httpClient: OkHttpClient,
+    private val evictor: AudioCacheEvictor,
+    private val downloadNotifier: DownloadNotifier,
+    private val playlistCovers: PlaylistCoverStore,
+    private val canonicalLibrary: CanonicalLibrary,
+) : MusicRepository {
+
+    private val libraryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * The full library, mapped once and shared by Home, Library, Now Playing, the detail
+     * screens and the playback tree. Each of those used to run its own `SELECT *`, decode a
+     * separate list of entities and merge it with the canonical index; on a 10k-track library
+     * that was several copies of the same objects and several times the work.
+     */
+    private val tracksFlow: StateFlow<List<Track>> =
+        combine(
+            // A sync writes one album at a time; without the debounce every chunk re-emitted
+            // the whole table and remapped every track. 120 ms coalesces the burst.
+            trackDao.observeAll().debounce(120),
+            canonicalLibrary.index,
+        ) { entities, index ->
+            entities.map { entity ->
+                val track = entity.toModel()
+                CanonicalMerger.merge(index.unifiedFor(track.id), track)
+            }
+        }.stateIn(libraryScope, SharingStarted.Eagerly, emptyList())
+
+    private val _downloadProgress = MutableStateFlow<DownloadProgress?>(null)
+
+    override val downloadProgress: StateFlow<DownloadProgress?> = _downloadProgress.asStateFlow()
+
+    override fun observeTracks(): Flow<List<Track>> = tracksFlow
+
+    override suspend fun tracksSnapshot(): List<Track> {
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
+        return trackDao.all().map { entity ->
+            val track = entity.toModel()
+            CanonicalMerger.merge(index.unifiedFor(track.id), track)
+        }
+    }
+
+    override fun observeTrackCount(): Flow<Int> = trackDao.observeCount()
+
+    override fun observeDownloadCount(): Flow<Int> = trackDao.observeDownloadCount()
+
+    override fun observeDownloadBytes(): Flow<Long> = trackDao.observeDownloadBytes()
+
+    override fun observeAlbums(): Flow<List<Album>> =
+        albumDao.observeAll()
+            .map { entities -> entities.map { it.toModel() } }
+            .flowOn(Dispatchers.Default)
+
+    override fun observeArtists(): Flow<List<Artist>> =
+        artistDao.observeAll()
+            .map { entities -> entities.map { it.toModel() } }
+            .flowOn(Dispatchers.Default)
+
+    override fun observePlaylists(): Flow<List<Playlist>> =
+        combine(playlistDao.observeAll(), playlistDao.observeCoverRows()) { entities, covers ->
+            withCovers(entities, covers)
+        }.flowOn(Dispatchers.Default)
+
+    override fun observeUserPlaylists(): Flow<List<Playlist>> =
+        combine(
+            playlistDao.observeUserPlaylists(),
+            playlistDao.observeCoverRows(),
+        ) { entities, covers ->
+            withCovers(entities, covers)
+        }
+
+    override fun observePlaylist(playlistId: String): Flow<Playlist?> =
+        combine(
+            playlistDao.observeById(playlistId),
+            playlistDao.observeCoverRows(),
+        ) { entity, covers ->
+            entity?.toModel(
+                covers.filter { it.playlistId == playlistId }
+                    .take(PLAYLIST_COVER_LIMIT)
+                    .map { it.coverArtId }
+            )
+        }
+
+    override fun serverConfigured(): Boolean = credentials.current() != null
+
+    override suspend fun createPlaylist(spec: PlaylistSpec): String {
+        val id = "local-${UUID.randomUUID()}"
+        val now = System.currentTimeMillis()
+        val entity = PlaylistEntity(
+            id = id,
+            name = spec.name.trim(),
+            owner = null,
+            updatedAtMs = now,
+            genre = spec.genre?.trim()?.takeIf { it.isNotBlank() },
+            autofill = spec.autofill,
+            maxSongs = spec.maxSongs.coerceAtLeast(0),
+            isUserCreated = true,
+            createdAtMs = now,
+        )
+        playlistDao.upsert(entity)
+        runCatching { topUpAutofill(entity) }
+        return id
+    }
+
+    override suspend fun updatePlaylist(playlistId: String, spec: PlaylistSpec): Boolean {
+        val current = playlistDao.byId(playlistId) ?: return false
+        if (!current.isUserCreated) return false
+        val updated = current.copy(
+            name = spec.name.trim(),
+            genre = spec.genre?.trim()?.takeIf { it.isNotBlank() },
+            autofill = spec.autofill,
+            maxSongs = spec.maxSongs.coerceAtLeast(0),
+            updatedAtMs = System.currentTimeMillis(),
+        )
+        playlistDao.upsert(updated)
+        runCatching { topUpAutofill(updated) }
+        return true
+    }
+
+    override suspend fun deletePlaylist(
+        playlistId: String,
+        deleteRemote: Boolean,
+    ): AppResult<Unit> {
+        val current = playlistDao.byId(playlistId)
+            ?: return AppResult.Success(Unit)
+        if (!current.isUserCreated) {
+            return AppResult.Failure(
+                AppError.Subsonic(70, "Imported server playlists are read-only")
+            )
+        }
+        var remoteError: AppError? = null
+        if (deleteRemote && !current.remoteId.isNullOrBlank()) {
+            val result = deleteRemotePlaylist(current.remoteId)
+            if (result is AppResult.Failure) remoteError = result.error
+        }
+        playlistDao.delete(playlistId)
+        playlistCovers.delete(current.coverImagePath)
+        return remoteError?.let { AppResult.Failure(it) } ?: AppResult.Success(Unit)
+    }
+
+    override suspend fun addTracksToPlaylist(
+        playlistId: String,
+        trackIds: List<String>,
+    ): PlaylistAddOutcome {
+        // The UI can hand over canonical ids now; playlist entries are keyed by the Subsonic
+        // row, so translate first and drop local-only songs the entries table cannot hold.
+        // On-device files have their own row in the tracks table, so they go in by that id.
+        val resolved = trackIds.mapNotNull { id ->
+            resolveSubsonicId(id) ?: id.takeIf { trackDao.byId(it) != null }
+        }.distinct()
+        if (playlistDao.byId(playlistId) == null) {
+            return PlaylistAddOutcome(missingPlaylist = true)
+        }
+        return playlistDao.addTracks(playlistId, resolved)
+    }
+
+    override suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        val resolved = resolveSubsonicId(trackId) ?: trackId
+        playlistDao.removeTrack(playlistId, resolved)
+    }
+
+    override suspend fun movePlaylistTrack(
+        playlistId: String,
+        fromIndex: Int,
+        toIndex: Int,
+    ) {
+        val ids = playlistDao.entryTrackIds(playlistId).toMutableList()
+        if (fromIndex !in ids.indices || toIndex !in ids.indices || fromIndex == toIndex) return
+        val moved = ids.removeAt(fromIndex)
+        ids.add(toIndex, moved)
+        playlistDao.reorder(playlistId, ids)
+    }
+
+    override suspend fun setPlaylistCover(playlistId: String, path: String?) {
+        val current = playlistDao.byId(playlistId) ?: return
+        if (current.coverImagePath != path) {
+            playlistCovers.delete(current.coverImagePath)
+        }
+        playlistDao.updateCover(playlistId, path, System.currentTimeMillis())
+    }
+
+    override suspend fun pushPlaylist(playlistId: String): AppResult<String> = subsonicCall {
+        credentials.require()
+        val playlist = playlistDao.byId(playlistId)
+            ?: throw SubsonicException(70, "Playlist not found")
+        if (!playlist.isUserCreated) {
+            throw SubsonicException(70, "Imported server playlists are read-only")
+        }
+        val trackIds = playlistDao.entryTrackIds(playlistId)
+        val remoteId = playlist.remoteId?.takeIf { it.isNotBlank() }
+        val pushedId = if (remoteId == null) {
+            createRemotePlaylist(playlist.name, trackIds)
+        } else {
+            val existing = runCatching {
+                api.getPlaylist(urls.rest("getPlaylist"), remoteId).validated().playlist
+            }.getOrNull()
+            if (existing == null) {
+                createRemotePlaylist(playlist.name, trackIds)
+            } else {
+                // Full replace keeps the server order identical to the local one.
+                if (existing.entry.isNotEmpty()) {
+                    existing.entry.indices.reversed().toList()
+                        .chunked(REMOTE_CHUNK_SIZE)
+                        .forEach { indices ->
+                            api.updatePlaylist(
+                                urls.rest("updatePlaylist"),
+                                playlistId = remoteId,
+                                removeIndices = indices,
+                            ).validated()
+                        }
+                }
+                api.updatePlaylist(
+                    urls.rest("updatePlaylist"),
+                    playlistId = remoteId,
+                    name = playlist.name,
+                ).validated()
+                trackIds.chunked(REMOTE_CHUNK_SIZE).forEach { chunk ->
+                    api.updatePlaylist(
+                        urls.rest("updatePlaylist"),
+                        playlistId = remoteId,
+                        songIds = chunk,
+                    ).validated()
+                }
+                remoteId
+            }
+        }
+        playlistDao.updateRemote(playlistId, pushedId, System.currentTimeMillis())
+        pushedId
+    }
+
+    override suspend fun exportPlaylistM3u8(playlistId: String): AppResult<String> =
+        withContext(Dispatchers.IO) {
+            val playlist = playlistDao.byId(playlistId)
+                ?: return@withContext AppResult.Failure(
+                    AppError.Subsonic(70, "Playlist not found")
+                )
+            val tracks = playlistDao.tracks(playlistId)
+            val sessionConfigured = credentials.current() != null
+            val rows = mutableListOf<PlaylistExportTrack>()
+            tracks.forEach { track ->
+                val location = localFilePath(track.localUri)
+                    ?: if (sessionConfigured) {
+                        runCatching {
+                            urls.streamUrl(track.id, TranscodeProfile())
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
+                if (location.isNullOrBlank()) {
+                    return@withContext AppResult.Failure(
+                        AppError.NotConfigured(
+                            "Connect to your server to save stream links for this playlist"
+                        )
+                    )
+                }
+                rows += PlaylistExportTrack(
+                    title = track.title,
+                    artist = track.artist,
+                    durationMs = track.durationMs,
+                    location = location,
+                )
+            }
+            AppResult.Success(M3u8Writer.write(playlist.name, rows))
+        }
+
+    private fun withCovers(
+        entities: List<PlaylistEntity>,
+        covers: List<PlaylistCoverRow>,
+    ): List<Playlist> {
+        val byPlaylist = covers.groupBy { it.playlistId }
+        return entities.map { entity ->
+            entity.toModel(
+                byPlaylist[entity.id].orEmpty()
+                    .take(PLAYLIST_COVER_LIMIT)
+                    .map { it.coverArtId }
+            )
+        }
+    }
+
+    private suspend fun createRemotePlaylist(name: String, trackIds: List<String>): String {
+        val firstChunk = trackIds.take(REMOTE_CHUNK_SIZE)
+        val response = api.createPlaylist(
+            urls.rest("createPlaylist"),
+            name = name,
+            songIds = firstChunk,
+        ).validated()
+        val createdId = response.playlist?.id
+            ?: api.getPlaylists(urls.rest("getPlaylists"))
+                .validated()
+                .playlists
+                ?.playlist
+                .orEmpty()
+                .lastOrNull { it.name == name }
+                ?.id
+        if (createdId.isNullOrBlank()) {
+            throw SubsonicException(-1, "Server did not return the new playlist")
+        }
+        trackIds.drop(REMOTE_CHUNK_SIZE).chunked(REMOTE_CHUNK_SIZE).forEach { chunk ->
+            api.updatePlaylist(
+                urls.rest("updatePlaylist"),
+                playlistId = createdId,
+                songIds = chunk,
+            ).validated()
+        }
+        return createdId
+    }
+
+    private suspend fun deleteRemotePlaylist(remoteId: String): AppResult<Unit> = subsonicCall {
+        api.deletePlaylist(urls.rest("deletePlaylist"), remoteId).validated()
+    }
+
+    private suspend fun topUpAutofillPlaylists() {
+        playlistDao.autofillPlaylists().forEach { playlist ->
+            runCatching { topUpAutofill(playlist) }
+        }
+    }
+
+    private suspend fun topUpAutofill(playlist: PlaylistEntity) {
+        if (!playlist.autofill || playlist.maxSongs <= 0) return
+        val current = playlistDao.entryCount(playlist.id)
+        val remaining = playlist.maxSongs - current
+        if (remaining <= 0) return
+        val candidates = playlistDao.autofillCandidates(
+            playlistId = playlist.id,
+            genre = playlist.genre?.takeIf { it.isNotBlank() },
+            limit = remaining,
+        )
+        if (candidates.isNotEmpty()) {
+            playlistDao.addTracks(playlist.id, candidates.map { it.id })
+        }
+    }
+
+    private fun localFilePath(localUri: String?): String? {
+        if (localUri.isNullOrBlank()) return null
+        return when {
+            localUri.startsWith("file://") -> Uri.parse(localUri).path
+            localUri.startsWith("/") -> localUri
+            else -> null
+        }
+    }
+
+    override fun observePlaylistTracks(playlistId: String): Flow<List<Track>> =
+        combine(playlistDao.observeTracks(playlistId), canonicalLibrary.index) { entities, index ->
+            entities.map { entity ->
+                val track = entity.toModel()
+                CanonicalMerger.merge(index.unifiedFor(track.id), track)
+            }
+        }
+
+    override fun observePlayCounts(): Flow<Map<String, Int>> =
+        playStatsDao.observeAll()
+            .map { rows -> rows.associate { it.trackId to it.playCount } }
+            .flowOn(Dispatchers.Default)
+
+    override fun observePlayEvents(): Flow<List<PlayEvent>> =
+        playStatsDao.observeEvents().map { rows ->
+            rows.map { PlayEvent(trackId = it.trackId, playedAtMs = it.playedAtMs) }
+        }
+
+    override fun observePlayStats(): Flow<List<PlayStat>> =
+        playStatsDao.observeAll().map { rows ->
+            rows.map { PlayStat(it.trackId, it.playCount, it.lastPlayedAtMs) }
+        }
+
+    override fun observeTopPlayed(limit: Int): Flow<List<Track>> =
+        combine(playStatsDao.observeTopPlayed(limit), canonicalLibrary.index) { entities, index ->
+            entities.map { entity ->
+                val track = entity.toModel()
+                CanonicalMerger.merge(index.unifiedFor(track.id), track)
+            }
+        }
+
+    override fun observeRecentlyPlayed(limit: Int): Flow<List<Track>> =
+        combine(playStatsDao.observeRecentlyPlayed(limit), canonicalLibrary.index) { entities, index ->
+            entities.map { entity ->
+                val track = entity.toModel()
+                CanonicalMerger.merge(index.unifiedFor(track.id), track)
+            }
+        }
+
+    override fun observeTopRated(limit: Int): Flow<List<Track>> =
+        combine(trackDao.observeTopRated(limit), canonicalLibrary.index) { entities, index ->
+            entities.map { entity ->
+                val track = entity.toModel()
+                CanonicalMerger.merge(index.unifiedFor(track.id), track)
+            }
+        }
+
+    override fun observeNeverPlayed(limit: Int): Flow<List<Track>> =
+        combine(playStatsDao.observeUnplayed(limit), canonicalLibrary.index) { entities, index ->
+            entities.map { entity ->
+                val track = entity.toModel()
+                CanonicalMerger.merge(index.unifiedFor(track.id), track)
+            }
+        }
+
+    override suspend fun recordPlay(trackId: String) {
+        if (trackId.isBlank()) return
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
+        val canonicalId = index.canonicalOf(trackId)
+        val subsonicId = canonicalId?.let(index::subsonicIdOf)
+            ?: trackId.takeIf { it.isSubsonicSourceKey() }
+        // History tables stay keyed by the raw source id so the existing shelves and the
+        // play timeline keep joining against the tracks table.
+        val rawId = subsonicId
+            ?: canonicalId?.let { index.tracks[it]?.localContentUri }
+            ?: trackId
+        val now = System.currentTimeMillis()
+        if (playStatsDao.bump(rawId, now) == 0) {
+            playStatsDao.insert(PlayStatsEntity(trackId = rawId, playCount = 1, lastPlayedAtMs = now))
+        }
+        playStatsDao.insertEvent(PlayEventEntity(trackId = rawId, playedAtMs = now))
+        if (canonicalId != null) canonicalLibrary.recordPlay(canonicalId, now)
+    }
+
+    override fun search(query: String): Flow<List<Track>> {
+        val ftsQuery = query.toFtsQuery()
+        if (ftsQuery.isBlank()) return flowOf(emptyList())
+        return combine(trackDao.search(ftsQuery), canonicalLibrary.index) { entities, index ->
+            entities.map { entity ->
+                val track = entity.toModel()
+                CanonicalMerger.merge(index.unifiedFor(track.id), track)
+            }
+        }
+    }
+
+    override suspend fun track(id: String): Track? {
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
+        val canonicalId = index.canonicalOf(id)
+        val subsonicId = canonicalId?.let(index::subsonicIdOf)
+            ?: id.takeIf { it.isSubsonicSourceKey() }
+        val unified = canonicalId?.let(index.tracks::get)
+        val entity = subsonicId?.let { trackDao.byId(it) }
+            ?: trackDao.byId(id)
+        return when {
+            entity != null -> CanonicalMerger.merge(unified, entity.toModel())
+            unified != null -> unified.toTrack()
+            else -> null
+        }
+    }
+
+    override fun observeTrack(id: String): Flow<Track?> =
+        canonicalLibrary.index.flatMapLatest { index ->
+            val canonicalId = index.canonicalOf(id)
+            val unified = canonicalId?.let(index.tracks::get)
+            val subsonicId = canonicalId?.let(index::subsonicIdOf)
+            val rawId = if (unified == null) id else subsonicId
+            if (rawId != null) {
+                trackDao.observeById(rawId).map { entity ->
+                    entity?.toModel()?.let { CanonicalMerger.merge(unified, it) }
+                }
+            } else {
+                flowOf(unified?.toTrack())
+            }
+        }
+
+    override suspend fun resolvePlayback(mediaId: String): AppResult<PlaybackResolution> {
+        // YouTube Music: the queue stores a stable video id, and the resolver asks the
+        // InnerTube player endpoint for a fresh, expiring audio URL when ExoPlayer opens it.
+        AudioSourceType.youtubeVideoId(mediaId)?.let { videoId ->
+            return AppResult.Success(
+                PlaybackResolution(
+                    uri = com.dubtonic.app.data.remote.YoutubeStreamUri.forVideo(videoId),
+                    resolvedSource = AudioSourceType.YT_MUSIC,
+                    canonicalId = mediaId,
+                    subsonicSongId = null,
+                    localContentUri = null,
+                )
+            )
+        }
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
+        val canonicalId = index.canonicalOf(mediaId)
+        val unified: UnifiedTrack? = canonicalId?.let(index.tracks::get)
+        val track = track(mediaId)
+        val resolvedCanonical = unified?.canonicalId
+            ?: canonicalId
+            ?: track?.canonicalId
+            ?: mediaId
+        val localUri = unified?.localContentUri ?: track?.localUri
+        val subsonicSongId = unified?.subsonicSongId
+            ?: track?.subsonicId
+            ?: canonicalId?.let(index::subsonicIdOf)
+
+        val network = connectivity.current()
+        val networkSettings = settings.settings.value.network
+        val offline = !connectivity.isOnline()
+        val meteredBlocked = network.isMetered && !networkSettings.allowMeteredStreaming
+        // An on-device file is the only copy there is, so it plays locally whatever the setting.
+        val prefersLocal = networkSettings.preferLocalCopy || offline || meteredBlocked ||
+            track?.isOnDevice == true
+
+        val local = PlaybackSource.localFor(localUri, prefersLocal)
+        if (local != null) {
+            // LRU hint: a played download must survive the next eviction pass.
+            evictor.touch(local)
+            return AppResult.Success(
+                PlaybackResolution(
+                    uri = local,
+                    resolvedSource = AudioSourceType.LOCAL,
+                    canonicalId = resolvedCanonical,
+                    subsonicSongId = subsonicSongId,
+                    localContentUri = localUri,
+                )
+            )
+        }
+
+        if (subsonicSongId != null) {
+            if (offline) {
+                return AppResult.Failure(
+                    AppError.NotConfigured("Track is offline and has no local copy")
+                )
+            }
+            if (meteredBlocked) {
+                return AppResult.Failure(
+                    AppError.NotConfigured("Metered streaming is disabled in settings")
+                )
+            }
+            return AppResult.Success(
+                PlaybackResolution(
+                    uri = StreamUri.forTrack(subsonicSongId),
+                    resolvedSource = AudioSourceType.SUBSONIC,
+                    canonicalId = resolvedCanonical,
+                    subsonicSongId = subsonicSongId,
+                    localContentUri = null,
+                )
+            )
+        }
+
+        if (localUri != null) {
+            return AppResult.Success(
+                PlaybackResolution(
+                    uri = localUri,
+                    resolvedSource = AudioSourceType.LOCAL,
+                    canonicalId = resolvedCanonical,
+                    subsonicSongId = null,
+                    localContentUri = localUri,
+                )
+            )
+        }
+
+        return AppResult.Failure(AppError.NotConfigured("No playable source for this track"))
+    }
+
+    override suspend fun syncLibrary(): AppResult<SyncSummary> {
+        if (settings.settings.value.ui.privacyKillSwitch) {
+            return AppResult.Failure(AppError.Network("Privacy mode blocks library metadata sync"))
+        }
+        val now = System.currentTimeMillis()
+        return subsonicCall {
+            credentials.require()
+
+            val indexedArtists = fetchAllArtists()
+
+            // Albums come from the flat, genuinely paged listing (getAlbumList2) instead of
+            // one getArtist call per artist. It is the only Subsonic endpoint with real
+            // offset/size support, and it also returns albums whose artist is missing from
+            // the getArtists index, which is what left libraries "partial" before.
+            val albumList = fetchAlbumList()
+            val albumSources = if (albumList.isNotEmpty()) {
+                albumList
+            } else {
+                // Very old servers without getAlbumList2: per-artist listing, still one
+                // failed artist away from a partial result rather than a dead sync.
+                albumsPerArtist(indexedArtists)
+            }
+
+            // An album can name an artist the index never returned. Materialise those rows,
+            // otherwise their albums can never be opened from the Artists tab.
+            val indexedIds = indexedArtists.mapTo(HashSet()) { it.id }
+            val impliedArtists = albumSources
+                .mapNotNull { album ->
+                    val id = album.artistId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    if (id in indexedIds) return@mapNotNull null
+                    val name = album.artist?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    ArtistDto(id = id, name = name)
+                }
+                .distinctBy { it.id }
+
+            val allArtists = indexedArtists + impliedArtists
+            allArtists.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
+                runCatching { artistDao.upsertAll(chunk.map { it.toArtist().toEntity() }) }
+            }
+
+            var albumCount = 0
+            var trackCount = 0
+            val uniqueAlbums = albumSources.distinctBy { it.id }
+
+            // Album details are independent requests. Pulling them four at a time turns a
+            // serial N+1 crawl (one round trip per album) into a bounded parallel fetch,
+            // while the same host stays cached and connection reuse keeps TLS handshakes
+            // down. A single unreadable album is still skipped and counted.
+            val albumGate = Semaphore(ALBUM_FETCH_CONCURRENCY)
+            val albumsDone = AtomicInteger()
+            val tracksDone = AtomicInteger()
+            coroutineScope {
+                uniqueAlbums.map { album ->
+                    launch(Dispatchers.IO) {
+                        runCatching { albumDao.upsertAll(listOf(album.toAlbum(now).toEntity())) }
+                            .onSuccess { albumsDone.incrementAndGet() }
+
+                        val detail = try {
+                            albumGate.withPermit {
+                                api.getAlbum(urls.rest("getAlbum"), album.id).validated().album
+                            }
+                        } catch (error: Exception) {
+                            null
+                        } ?: return@launch
+
+                        val songs = detail.song
+                            .filter { it.isDir != true }
+                            .distinctBy { it.id }
+                        if (songs.isEmpty()) return@launch
+
+                        runCatching {
+                            trackDao.upsertSynced(songs.map { it.toTrack(now).toEntity() })
+                        }.onSuccess { tracksDone.addAndGet(songs.size) }
+                    }
+                }.joinAll()
+            }
+            albumCount = albumsDone.get()
+            trackCount = tracksDone.get()
+
+            syncPlaylists()
+            runCatching { topUpAutofillPlaylists() }
+            // Rebuild the canonical links once per sync from the fresh track table. Local
+            // links are preserved by the indexer, so a folder scan and a server sync never
+            // overwrite each other.
+            runCatching { canonicalLibrary.indexSubsonic() }
+
+            SyncSummary(
+                artists = allArtists.size,
+                albums = albumCount,
+                tracks = trackCount,
+            )
+        }
+    }
+
+    /**
+     * getArtists is not a paged endpoint: a server either returns the full index or honours
+     * the window. Page only while a request actually adds new ids, and stop after that, so
+     * a server that ignores `offset` can never spin this loop forever.
+     */
+    private suspend fun fetchAllArtists(): List<ArtistDto> {
+        val collected = LinkedHashMap<String, ArtistDto>()
+        var offset = 0
+        var pages = 0
+        while (pages < MAX_ARTIST_PAGES) {
+            pages++
+            val body = try {
+                api.getArtistsPage(
+                    urls.rest("getArtists"),
+                    size = ARTIST_PAGE_SIZE,
+                    offset = offset,
+                ).validated()
+            } catch (error: Exception) {
+                // Whatever arrived before the failure is still a usable library.
+                if (collected.isNotEmpty()) break
+                throw error
+            }
+            val page = body.artists?.index.orEmpty()
+                .flatMap { it.artist }
+                .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+
+            val before = collected.size
+            page.forEach { artist -> collected.putIfAbsent(artist.id, artist) }
+            val added = collected.size - before
+
+            if (page.isEmpty() || added == 0 || page.size < ARTIST_PAGE_SIZE) break
+            offset += ARTIST_PAGE_SIZE
+        }
+        return collected.values.toList()
+    }
+
+    /**
+     * getAlbumList2 is the endpoint that actually supports offset/size, so a library of any
+     * size is covered page by page. Returns an empty list when the server does not offer it,
+     * so the caller can fall back to per-artist listings.
+     */
+    private suspend fun fetchAlbumList(): List<AlbumDto> {
+        val collected = LinkedHashMap<String, AlbumDto>()
+        var offset = 0
+        var pages = 0
+        while (pages < MAX_ALBUM_PAGES) {
+            pages++
+            val body = try {
+                api.getAlbumList2(
+                    urls.rest("getAlbumList2"),
+                    type = "alphabeticalByName",
+                    size = ALBUM_PAGE_SIZE,
+                    offset = offset,
+                ).validated()
+            } catch (error: Exception) {
+                return collected.values.toList()
+            }
+            val page = body.albumList2?.album.orEmpty().filter { it.id.isNotBlank() }
+
+            val before = collected.size
+            page.forEach { album -> collected.putIfAbsent(album.id, album) }
+            val added = collected.size - before
+
+            // End on a short page, an empty page, a page that only repeats ids already held
+            // (server ignoring offset), or the page cap.
+            if (page.isEmpty() || added == 0 || page.size < ALBUM_PAGE_SIZE) {
+                return collected.values.toList()
+            }
+            offset += ALBUM_PAGE_SIZE
+        }
+        return collected.values.toList()
+    }
+
+    private suspend fun albumsPerArtist(artists: List<ArtistDto>): List<AlbumDto> {
+        val collected = LinkedHashMap<String, AlbumDto>()
+        artists.forEach { artist ->
+            val detail = try {
+                api.getArtist(urls.rest("getArtist"), artist.id).validated().artist
+            } catch (error: Exception) {
+                null
+            } ?: return@forEach
+            detail.album
+                .filter { it.id.isNotBlank() }
+                .forEach { album ->
+                    val attributed = album.copy(artistId = album.artistId ?: artist.id)
+                    collected.putIfAbsent(attributed.id, attributed)
+                }
+        }
+        return collected.values.toList()
+    }
+
+    private suspend fun syncPlaylists() {
+        val playlists = try {
+            api.getPlaylists(urls.rest("getPlaylists")).validated().playlists?.playlist.orEmpty()
+        } catch (error: Exception) {
+            // A playlist endpoint that is disabled or slow must not sink the song sync.
+            return
+        }
+        // A pushed local playlist and its server twin share a remote id. Mirroring the server
+        // copy would make it appear twice, so linked local playlists win.
+        val linked = runCatching { playlistDao.linkedRemoteIds().toSet() }.getOrDefault(emptySet())
+        val mirrors = playlists.filterNot { it.id in linked }
+        runCatching { playlistDao.upsertAll(mirrors.map { it.toPlaylist().toEntity() }) }
+
+        // Same bounded parallelism as albums: playlist entries are independent reads and
+        // Room serialises the writes for us.
+        val gate = Semaphore(PLAYLIST_FETCH_CONCURRENCY)
+        coroutineScope {
+            mirrors.map { playlist ->
+                launch(Dispatchers.IO) {
+                    val entries = try {
+                        gate.withPermit {
+                            api.getPlaylist(urls.rest("getPlaylist"), playlist.id)
+                                .validated()
+                                .playlist
+                                ?.entry
+                                .orEmpty()
+                                .map { it.id }
+                        }
+                    } catch (error: Exception) {
+                        return@launch
+                    }
+                    runCatching { playlistDao.replaceEntries(playlist.id, entries) }
+                }
+            }.joinAll()
+        }
+    }
+
+    override suspend fun toggleFavorite(trackId: String, favorite: Boolean) {
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
+        val canonicalId = index.canonicalOf(trackId)
+        val subsonicId = canonicalId?.let(index::subsonicIdOf)
+            ?: trackId.takeIf { it.isSubsonicSourceKey() }
+        if (subsonicId != null) trackDao.setFavorite(subsonicId, favorite)
+        // On-device files are stored under their own id, so favourite that row directly.
+        else trackDao.setFavorite(trackId, favorite)
+        if (canonicalId != null) canonicalLibrary.setFavorite(canonicalId, favorite)
+    }
+
+    override suspend fun setRating(trackId: String, rating: Float) {
+        val halves = ratingToHalves(rating)
+        val subsonicId = resolveSubsonicId(trackId)
+        if (subsonicId == null) {
+            // On-device files exist only on this phone, so their rating stays local.
+            trackDao.setRating(trackId, halves)
+            return
+        }
+        val previous = trackDao.byId(subsonicId)?.rating ?: 0
+        trackDao.setRating(subsonicId, halves)
+        val pushed = subsonicCall {
+            api.setRating(urls.rest("setRating"), subsonicId, ratingToServerStars(halves)).validated()
+        }
+        // Keep the screen honest: if the server did not take it, show the old rating again.
+        if (pushed is AppResult.Failure) trackDao.setRating(subsonicId, previous)
+    }
+
+    override suspend fun downloadTrack(trackId: String): AppResult<String> =
+        withContext(Dispatchers.IO) {
+            if (settings.settings.value.ui.privacyKillSwitch) {
+                return@withContext AppResult.Failure(
+                    AppError.Network("Privacy mode blocks external audio downloads")
+                )
+            }
+            val downloadId = resolveSubsonicId(trackId)
+                ?: return@withContext AppResult.Failure(
+                    AppError.Subsonic(70, "Track not found")
+                )
+            val track = trackDao.byId(downloadId)?.toModel()
+                ?: return@withContext AppResult.Failure(
+                    AppError.Subsonic(70, "Track not found")
+                )
+
+            // Announce the transfer before the first byte so the pill and the notification
+            // appear immediately instead of after the response headers arrive.
+            publishProgress(DownloadProgress(trackId = trackId, title = track.title), force = true)
+
+            try {
+                val request = Request.Builder().url(urls.downloadUrl(downloadId)).build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        downloadNotifier.fail(track.title, "HTTP ${response.code}")
+                        return@withContext AppResult.Failure(
+                            AppError.Http(response.code, "Download failed")
+                        )
+                    }
+                    val body = response.body
+                        ?: return@withContext AppResult.Failure(
+                            AppError.Parse("Empty download body")
+                        )
+
+                    val directory = evictor.downloadsDir.apply { mkdirs() }
+                    val extension = track.format?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: "audio"
+                    val target = File(directory, "${downloadId.safeFileName()}.$extension")
+                    val temporary = File(directory, "${downloadId.safeFileName()}.part")
+                    val expectedBytes = body.contentLength()
+
+                    try {
+                        copyWithProgress(
+                            trackId = trackId,
+                            title = track.title,
+                            input = body.byteStream(),
+                            target = temporary,
+                            totalBytes = expectedBytes,
+                        )
+                        if (expectedBytes >= 0 && temporary.length() != expectedBytes) {
+                            downloadNotifier.fail(track.title, "truncated transfer")
+                            return@withContext AppResult.Failure(
+                                AppError.Network("Download truncated: expected $expectedBytes bytes")
+                            )
+                        }
+                        if (!temporary.renameTo(target)) {
+                            temporary.copyTo(target, overwrite = true)
+                        }
+                    } finally {
+                        temporary.delete()
+                    }
+
+                    val uri = Uri.fromFile(target).toString()
+                    trackDao.markDownloaded(downloadId, uri)
+                    evictor.evictNow()
+                    _downloadProgress.value = null
+                    downloadNotifier.complete(track.title)
+                    AppResult.Success(uri)
+                }
+            } catch (error: IOException) {
+                downloadNotifier.fail(track.title, error.message ?: "network error")
+                AppResult.Failure(AppError.Network(error.message ?: "Download failed", error))
+            } finally {
+                _downloadProgress.value = null
+            }
+        }
+
+    /** Streams the body in small chunks so progress is real, not one jump at the end. */
+    private fun copyWithProgress(
+        trackId: String,
+        title: String,
+        input: java.io.InputStream,
+        target: File,
+        totalBytes: Long,
+    ) {
+        val buffer = ByteArray(COPY_BUFFER_BYTES)
+        var written = 0L
+        var lastPublishedAtMs = 0L
+        input.use { source ->
+            target.outputStream().use { sink ->
+                while (true) {
+                    val read = source.read(buffer)
+                    if (read <= 0) break
+                    sink.write(buffer, 0, read)
+                    written += read
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastPublishedAtMs >= PROGRESS_INTERVAL_MS) {
+                        lastPublishedAtMs = now
+                        publishProgress(
+                            DownloadProgress(
+                                trackId = trackId,
+                                title = title,
+                                bytesDownloaded = written,
+                                totalBytes = totalBytes.coerceAtLeast(0),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        publishProgress(
+            DownloadProgress(
+                trackId = trackId,
+                title = title,
+                bytesDownloaded = written,
+                totalBytes = totalBytes.coerceAtLeast(0),
+                active = false,
+            )
+        )
+    }
+
+    private fun publishProgress(progress: DownloadProgress, force: Boolean = false) {
+        _downloadProgress.value = progress
+        downloadNotifier.show(progress, force = force)
+    }
+
+    override suspend fun scrobble(trackId: String) {
+        if (settings.settings.value.ui.privacyKillSwitch) return
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
+        val canonicalId = index.canonicalOf(trackId)
+        val subsonicId = canonicalId?.let(index::subsonicIdOf)
+            ?: trackId.takeIf { it.isSubsonicSourceKey() }
+            ?: return
+        // A local-only song has nothing to report. An offline server call would only fail,
+        // so skip it and leave the scrobble timestamp untouched.
+        if (!connectivity.isOnline()) return
+        runCatching {
+            subsonicCall {
+                api.scrobble(urls.rest("scrobble"), subsonicId, submission = true).validated()
+            }
+        }
+        if (canonicalId != null) canonicalLibrary.markScrobbled(canonicalId)
+    }
+
+    override suspend fun removeDownload(trackId: String) {
+        val downloadId = resolveSubsonicId(trackId) ?: return
+        val entity = trackDao.byId(downloadId) ?: return
+        val path = entity.localUri?.let { Uri.parse(it).path }
+        if (path != null) File(path).delete()
+        trackDao.markNotDownloaded(downloadId)
+    }
+
+    private suspend fun resolveSubsonicId(trackId: String): String? {
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
+        val canonicalId = index.canonicalOf(trackId)
+        return canonicalId?.let(index::subsonicIdOf)
+            ?: trackId.takeIf { it.isSubsonicSourceKey() }
+    }
+
+    private fun String.isSubsonicSourceKey(): Boolean =
+        isNotBlank() &&
+            !startsWith("content://") &&
+            !startsWith("file://") &&
+            !startsWith("/") &&
+            !startsWith(CanonicalKeys.ID_PREFIX) &&
+            !AudioSourceType.isYoutubeId(this)
+
+    private fun String.safeFileName(): String =
+        replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+
+    private companion object {
+        const val ARTIST_PAGE_SIZE = 500
+        const val ALBUM_PAGE_SIZE = 500
+        const val MAX_ARTIST_PAGES = 20
+        const val MAX_ALBUM_PAGES = 200
+        const val UPSERT_CHUNK_SIZE = 500
+        const val ALBUM_FETCH_CONCURRENCY = 4
+        const val PLAYLIST_FETCH_CONCURRENCY = 3
+        const val COPY_BUFFER_BYTES = 64 * 1024
+        const val PROGRESS_INTERVAL_MS = 200L
+        const val PLAYLIST_COVER_LIMIT = 4
+        const val REMOTE_CHUNK_SIZE = 200
+    }
+}
+
+internal fun String.toFtsQuery(): String =
+    trim()
+        .split(Regex("\\s+"))
+        .asSequence()
+        .filter { it.isNotBlank() }
+        .map { token -> "\"" + token.replace("\"", "") + "\"*" }
+        .joinToString(" ")
