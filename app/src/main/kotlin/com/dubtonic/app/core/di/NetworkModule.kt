@@ -2,6 +2,8 @@ package com.dubtonic.app.core.di
 
 import android.content.Context
 import com.dubtonic.app.data.remote.AudioDbApi
+import com.dubtonic.app.data.remote.CoverArtArchiveApi
+import com.dubtonic.app.data.remote.ItunesApi
 import com.dubtonic.app.data.remote.PrivacyGateInterceptor
 import com.dubtonic.app.data.remote.SubsonicApi
 import com.dubtonic.app.data.remote.SubsonicAuthInterceptor
@@ -240,6 +242,30 @@ object NetworkModule {
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
         .create(LastFmApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideCoverArtArchiveApi(
+        @Named(METADATA_CLIENT) client: OkHttpClient,
+        json: Json,
+    ): CoverArtArchiveApi = Retrofit.Builder()
+        .baseUrl("https://coverartarchive.org/")
+        .client(client)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(CoverArtArchiveApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideItunesApi(
+        @Named(METADATA_CLIENT) client: OkHttpClient,
+        json: Json,
+    ): ItunesApi = Retrofit.Builder()
+        .baseUrl("https://itunes.apple.com/")
+        .client(client)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(ItunesApi::class.java)
 
     const val METADATA_CLIENT = "metadata"
 }

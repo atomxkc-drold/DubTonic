@@ -108,6 +108,10 @@ interface TrackDao {
     @Query("SELECT COUNT(*) FROM tracks WHERE albumId = :albumId")
     suspend fun countByAlbum(albumId: String): Int
 
+    /** Replaces a YouTube video thumbnail with a release cover from MusicBrainz/iTunes. */
+    @Query("UPDATE tracks SET coverArtId = :coverUrl WHERE id = :id")
+    suspend fun updateCoverArt(id: String, coverUrl: String)
+
     /** Fills the real codec facts from the resolved YouTube adaptive stream. */
     @Query(
         "UPDATE tracks SET format = :format, bitrateKbps = :kbps, " +

@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dubtonic.app.core.model.AudioSourceType
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.core.model.ArtistProfile
 import com.dubtonic.app.data.local.LocalLibraryRepository
@@ -15,6 +16,7 @@ import com.dubtonic.app.data.remote.ServerHealthMonitor
 import com.dubtonic.app.data.remote.SubsonicCredentialsStore
 import com.dubtonic.app.data.remote.SubsonicSession
 import com.dubtonic.app.data.remote.SubsonicUrls
+import com.dubtonic.app.data.repository.YoutubeMusicRepository
 import com.dubtonic.app.domain.settings.AppSettings
 import com.dubtonic.app.domain.settings.AudioCodec
 import com.dubtonic.app.domain.settings.UiSettings
@@ -87,6 +89,7 @@ class PlayerViewModel @Inject constructor(
     private val audioOutput: AudioOutputMonitor,
     private val urls: SubsonicUrls,
     private val scrobbler: com.dubtonic.app.data.scrobble.ListenBrainzScrobbler,
+    private val youtubeMusic: YoutubeMusicRepository,
 ) : ViewModel() {
 
     val session: StateFlow<SubsonicSession?> = credentials.session
@@ -269,6 +272,13 @@ class PlayerViewModel @Inject constructor(
             session.collect { if (it != null) serverLibrary.refresh() }
         }
         connection.connect()
+        // A YouTube row starts with a video thumbnail. Resolve the real release cover in
+        // the background once the track actually plays.
+        viewModelScope.launch {
+            connection.state.map { it.trackId }.distinctUntilChanged().collect { id ->
+                if (AudioSourceType.isYoutubeId(id)) youtubeMusic.enrichCoverFor(id)
+            }
+        }
         // Scrobble each genuinely new track once, at the moment it starts.
         viewModelScope.launch {
             var lastTrackId: String? = null

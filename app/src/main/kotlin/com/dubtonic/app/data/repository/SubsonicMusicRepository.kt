@@ -858,7 +858,10 @@ class SubsonicMusicRepository @Inject constructor(
      * Local files are never touched.
      */
     private suspend fun dedupeServerTracks() {
-        val serverTracks = trackDao.all().filter { it.localUri == null }
+        // YouTube rows are a separate source, not a duplicate of the same server file.
+        val serverTracks = trackDao.all().filter {
+            it.localUri == null && !com.dubtonic.app.core.model.AudioSourceType.isYoutubeId(it.id)
+        }
         if (serverTracks.size < 2) return
         val keepers = HashMap<String, TrackEntity>()
         val dropped = ArrayList<TrackEntity>()

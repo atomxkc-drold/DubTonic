@@ -46,7 +46,7 @@
     <string name="settings_metadata_provider_audiodb">TheAudioDB: curated portraits, fanart and written biographies.</string>
     <string name="settings_metadata_provider_musicbrainz">MusicBrainz with its Wikipedia link: factual artist data, a lead photo and a summary. Slower (one lookup a second).</string>
     <string name="settings_metadata_provider_lastfm">Last.fm: listener-maintained biography, portraits and genre tags.</string>
-    <string name="settings_online_artist_art_caption">Portraits, fanart and bios from TheAudioDB. Off makes no external artist requests.</string>
+    <string name="settings_online_artist_art_caption">Portraits, fanart, bios and YouTube album covers. Off makes no external artwork or metadata requests.</string>
     <string name="artist_about">About</string>
     <string name="artist_about_more">More</string>
     <string name="artist_about_less">Less</string>

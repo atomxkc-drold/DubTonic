@@ -10,8 +10,12 @@ import com.dubtonic.app.data.local.toModel
 import com.dubtonic.app.data.remote.youtube.YoutubeInnerTube
 import com.dubtonic.app.data.remote.youtube.YoutubePlaylist
 import com.dubtonic.app.data.remote.youtube.YoutubeCookiesStore
+import com.dubtonic.app.data.remote.CoverArtArchiveApi
+import com.dubtonic.app.data.remote.ItunesApi
+import com.dubtonic.app.data.remote.MusicBrainzApi
 import com.dubtonic.app.data.remote.youtube.YoutubeAudioStream
 import com.dubtonic.app.data.remote.youtube.YoutubeTrack
+import com.dubtonic.app.domain.repository.SettingsRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +24,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -36,10 +43,18 @@ class YoutubeMusicRepository @Inject constructor(
     private val innerTube: YoutubeInnerTube,
     private val cookies: YoutubeCookiesStore,
     private val trackDao: TrackDao,
+    private val musicBrainz: MusicBrainzApi,
+    private val coverArt: CoverArtArchiveApi,
+    private val itunes: ItunesApi,
+    private val settings: SettingsRepository,
 ) {
     val connected: StateFlow<Boolean> = cookies.connected
     val accountName: StateFlow<String?> = cookies.accountName
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** One MusicBrainz lookup a second, as their API policy asks, and a per-album cache. */
+    private val coverGate = Mutex()
+    private var lastCoverLookupAt = 0L
+    private val coverCache = HashMap<String, String?>()
 
     init {
         cookies.importDropFileIfPresent()
@@ -110,6 +125,97 @@ class YoutubeMusicRepository @Inject constructor(
     suspend fun setFavorite(mediaId: String, favorite: Boolean) {
         trackDao.setFavorite(mediaId, favorite)
     }
+
+    /**
+     * Replaces the video thumbnail of a YouTube row with the release cover from MusicBrainz
+     * (Cover Art Archive), falling back to the keyless iTunes Search API when MusicBrainz
+     * throttles or has no match. Runs after the row exists and never blocks playback.
+     */
+    fun enrichCoverFor(mediaId: String) {
+        if (!AudioSourceType.isYoutubeId(mediaId)) return
+        scope.launch {
+            val current = settings.settings.value
+            if (current.ui.privacyKillSwitch || !current.artwork.onlineArtistArtwork) return@launch
+            val row = trackDao.byId(mediaId) ?: return@launch
+            val existing = row.coverArtId
+            if (!existing.isNullOrBlank() && !existing.isYoutubeThumbnail()) return@launch
+            val cover = findCover(row.artist, row.album, row.title) ?: return@launch
+            trackDao.updateCoverArt(mediaId, cover)
+        }
+    }
+
+    private fun String.isYoutubeThumbnail(): Boolean =
+        contains("ytimg.com", true) ||
+            contains("googleusercontent.com", true) ||
+            contains("ggpht.com", true) ||
+            contains("yt3.", true)
+
+    private suspend fun findCover(artist: String, album: String, title: String): String? {
+        val artistName = artist.trim()
+        val releaseName = album.trim().takeUnless {
+            it.isBlank() || it.equals("YouTube Music", ignoreCase = true)
+        } ?: title.trim()
+        if (artistName.isBlank() || releaseName.isBlank()) return null
+        val key = artistName.lowercase() + "|" + releaseName.lowercase()
+        if (coverCache.containsKey(key)) return coverCache[key]
+        return coverGate.withLock {
+            if (coverCache.containsKey(key)) return@withLock coverCache[key]
+            val wait = 1_100L - (System.currentTimeMillis() - lastCoverLookupAt)
+            if (wait > 0) delay(wait)
+            val fromMusicBrainz = runCatching { musicBrainzCover(artistName, releaseName) }
+                .getOrNull()
+            val found = fromMusicBrainz ?: runCatching { itunesCover(artistName, releaseName) }
+                .getOrNull()
+            lastCoverLookupAt = System.currentTimeMillis()
+            coverCache[key] = found
+            found
+        }
+    }
+
+    private suspend fun musicBrainzCover(artist: String, release: String): String? {
+        val query = "releasegroup:\"${escapeMb(release)}\" AND artist:\"${escapeMb(artist)}\""
+        val groups = runCatching { musicBrainz.searchReleaseGroups(query).releaseGroups }
+            .getOrDefault(emptyList())
+        val best = groups.firstOrNull { group ->
+            similar(group.title, release) &&
+                (group.artistCredit.isEmpty() ||
+                    group.artistCredit.any { credit -> similar(credit.name, artist) })
+        } ?: groups.firstOrNull { similar(it.title, release) } ?: return null
+        val cover = runCatching { coverArt.releaseGroup(best.id) }.getOrNull() ?: return null
+        val image = cover.images.firstOrNull { it.front } ?: cover.images.firstOrNull()
+        return image?.thumbnails?.large ?: image?.image
+    }
+
+    private suspend fun itunesCover(artist: String, release: String): String? {
+        val album = runCatching {
+            itunes.searchAlbums("$artist $release").results
+        }.getOrDefault(emptyList())
+            .firstOrNull { result ->
+                similar(result.collectionName, release) &&
+                    (result.artistName.isNullOrBlank() || similar(result.artistName, artist))
+            } ?: return null
+        return album.artworkUrl100
+            ?.replace("100x100bb", "600x600bb")
+            ?.replace("100x100", "600x600")
+    }
+
+    private fun similar(a: String?, b: String): Boolean {
+        val left = normalize(a)
+        val right = normalize(b)
+        if (left.isBlank() || right.isBlank()) return false
+        return left == right || left.contains(right) || right.contains(left)
+    }
+
+    private fun normalize(value: String?): String =
+        value.orEmpty()
+            .lowercase()
+            .replace(Regex("\\s*\\([^)]*\\)"), "")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun escapeMb(value: String): String =
+        value.replace("\\", "\\\\").replace("\"", "\\\"")
 
     /**
      * Persists the codec, bitrate and sample rate of the stream that actually started.

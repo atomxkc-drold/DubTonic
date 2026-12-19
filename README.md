@@ -31,6 +31,9 @@ The badge is the only place the source should show.
 - **Artists work everywhere.** The Home artist rail opens a real artist page for server,
   on-device and YouTube artists; local-only names are matched against the scanned files and
   YouTube rows by the same artist.
+- **Real album covers for YouTube.** A YouTube row starts with the video thumbnail; on play the
+  app looks up the release cover through MusicBrainz and the Cover Art Archive, falling back to
+  the keyless iTunes Search API when MusicBrainz is unavailable.
 - **The same actions everywhere.** A YouTube or on-device row has the same menu as a server
   song: favourite, play next, add to queue, add to playlist. Now Playing's heart, playlist
   button and related-mix sparkle work for all three sources.

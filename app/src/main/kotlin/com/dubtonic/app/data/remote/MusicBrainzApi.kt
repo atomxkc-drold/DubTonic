@@ -21,6 +21,13 @@ interface MusicBrainzApi {
         @Query("limit") limit: Int = 5,
     ): MusicBrainzArtistSearchDto
 
+    @GET("ws/2/release-group")
+    suspend fun searchReleaseGroups(
+        @Query("query") query: String,
+        @Query("fmt") format: String = "json",
+        @Query("limit") limit: Int = 5,
+    ): ReleaseGroupSearchDto
+
     @GET("ws/2/artist/{id}")
     suspend fun artist(
         @Path("id") id: String,
