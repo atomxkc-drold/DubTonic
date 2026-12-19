@@ -28,6 +28,9 @@ The badge is the only place the source should show.
 - **No duplicate rows.** If the server exposes several music folders, Settings lets you choose
   which ones feed the library. Overlapping scans are also merged by title, artist, album and
   duration, keeping the best copy (a download outranks a stream).
+- **Artists work everywhere.** The Home artist rail opens a real artist page for server,
+  on-device and YouTube artists; local-only names are matched against the scanned files and
+  YouTube rows by the same artist.
 - **The same actions everywhere.** A YouTube or on-device row has the same menu as a server
   song: favourite, play next, add to queue, add to playlist. Now Playing's heart, playlist
   button and related-mix sparkle work for all three sources.
@@ -36,7 +39,8 @@ The badge is the only place the source should show.
   are reported in the UI.
 - **Audio that can be shaped.** Parametric 10-band EQ, ReplayGain (track or album), a live
   spectrum visualiser, a compatibility mode that bypasses the DSP chain, and a fade at track
-  boundaries.
+  boundaries. YouTube audio reports the real codec from the resolved stream — normally Opus,
+  sometimes AAC — with its bitrate and sample rate.
 - **A home wall, not a grid.** The hero responds to the time of day and the playing album's
   palette. Shelves cover recently played, favourites, playlists and discovery; the Music Dial
   turns the library's own years and genres into a playable ring.

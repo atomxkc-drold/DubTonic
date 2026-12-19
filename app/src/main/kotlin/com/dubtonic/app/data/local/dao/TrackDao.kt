@@ -108,6 +108,20 @@ interface TrackDao {
     @Query("SELECT COUNT(*) FROM tracks WHERE albumId = :albumId")
     suspend fun countByAlbum(albumId: String): Int
 
+    /** Fills the real codec facts from the resolved YouTube adaptive stream. */
+    @Query(
+        "UPDATE tracks SET format = :format, bitrateKbps = :kbps, " +
+            "sampleRateHz = COALESCE(:sampleRate, sampleRateHz), " +
+            "channels = COALESCE(:channels, channels) WHERE id = :id"
+    )
+    suspend fun updateYoutubeStreamInfo(
+        id: String,
+        format: String,
+        kbps: Int,
+        sampleRate: Int?,
+        channels: Int?,
+    )
+
     @Query("UPDATE tracks SET isDownloaded = 0, localUri = NULL WHERE id = :id")
     suspend fun markNotDownloaded(id: String)
 

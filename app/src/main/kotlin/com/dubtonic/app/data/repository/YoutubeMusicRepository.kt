@@ -10,10 +10,14 @@ import com.dubtonic.app.data.local.toModel
 import com.dubtonic.app.data.remote.youtube.YoutubeInnerTube
 import com.dubtonic.app.data.remote.youtube.YoutubePlaylist
 import com.dubtonic.app.data.remote.youtube.YoutubeCookiesStore
+import com.dubtonic.app.data.remote.youtube.YoutubeAudioStream
 import com.dubtonic.app.data.remote.youtube.YoutubeTrack
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -35,6 +39,7 @@ class YoutubeMusicRepository @Inject constructor(
 ) {
     val connected: StateFlow<Boolean> = cookies.connected
     val accountName: StateFlow<String?> = cookies.accountName
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         cookies.importDropFileIfPresent()
@@ -104,6 +109,25 @@ class YoutubeMusicRepository @Inject constructor(
 
     suspend fun setFavorite(mediaId: String, favorite: Boolean) {
         trackDao.setFavorite(mediaId, favorite)
+    }
+
+    /**
+     * Persists the codec, bitrate and sample rate of the stream that actually started.
+     * YouTube Music normally serves Opus (webm/itag 251) at the top adaptive bitrate and
+     * falls back to AAC, so the row reflects the real stream rather than a guess.
+     */
+    fun noteStream(videoId: String, stream: YoutubeAudioStream) {
+        scope.launch {
+            runCatching {
+                trackDao.updateYoutubeStreamInfo(
+                    id = AudioSourceType.YT_ID_PREFIX + videoId,
+                    format = stream.codec,
+                    kbps = stream.bitrateKbps,
+                    sampleRate = stream.sampleRateHz,
+                    channels = stream.channels,
+                )
+            }
+        }
     }
 
     fun toTrack(item: YoutubeTrack, now: Long = System.currentTimeMillis()): Track = Track(

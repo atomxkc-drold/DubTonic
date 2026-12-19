@@ -410,7 +410,9 @@ class YoutubeInnerTube @Inject constructor(
             val url = element.str("url") ?: return@mapNotNull null
             val bitrate = element.str("bitrate")?.toIntOrNull() ?: 0
             val itag = element.str("itag")?.toIntOrNull() ?: 0
-            YoutubeAudioStream(url, mime, bitrate, itag, client)
+            val sampleRate = element.str("sampleRate")?.toIntOrNull()
+            val channels = element.str("audioChannels")?.toIntOrNull()
+            YoutubeAudioStream(url, mime, bitrate, itag, client, sampleRate, channels)
         }.maxByOrNull { it.bitrate }
     }
 

@@ -87,6 +87,7 @@ import com.dubtonic.app.feature.detail.GlassPillText
 import com.dubtonic.app.feature.detail.MetaCard
 import com.dubtonic.app.feature.detail.artworkUri
 import com.dubtonic.app.feature.detail.toMediaItem
+import com.dubtonic.app.feature.home.artistKey
 import com.dubtonic.app.feature.library.albumOrder
 import com.dubtonic.app.feature.player.PlaybackConnection
 import com.dubtonic.app.feature.playlist.AddToPlaylistSheet
@@ -142,48 +143,82 @@ class ArtistDetailViewModel @Inject constructor(
         .map { it.streamLinks }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.dubtonic.app.domain.settings.StreamLinkSettings())
 
-    val artist: StateFlow<Artist?> = combine(
-        artistId,
-        repository.observeArtists(),
-    ) { id, artists ->
-        if (id.isBlank()) null else artists.firstOrNull { it.id == id }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
+    /**
+     * Non-null for a local-only or YouTube artist: the route carries `artist:<name key>`
+     * instead of a server id, and tracks are matched by the artist name on the row.
+     */
+    private val nameKey = MutableStateFlow<String?>(null)
     private val allTracks: StateFlow<List<Track>> = repository.observeTracks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     private val localTracks: StateFlow<List<Track>> = localLibrary.state
         .map { state -> state.tracks.map { it.toTrack() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
+    val artist: StateFlow<Artist?> = combine(
+        artistId,
+        nameKey,
+        repository.observeArtists(),
+        allTracks,
+        localTracks,
+    ) { id, key, artists, library, local ->
+        if (key != null) {
+            val mine = (library + local).filter { artistKey(it.artist) == key }
+            val name = mine.firstOrNull()?.artist?.trim().orEmpty()
+            if (name.isBlank()) {
+                null
+            } else {
+                Artist(
+                    id = "artist:$key",
+                    name = name,
+                    albumCount = mine.mapNotNull { it.albumId }.distinct().size,
+                    coverArtId = mine.firstOrNull()?.coverArtId,
+                )
+            }
+        } else if (id.isBlank()) {
+            null
+        } else {
+            artists.firstOrNull { it.id == id }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val tracks: StateFlow<List<Track>> = combine(
-        combine(artistId, allTracks) { id, library ->
-            id to library.filter { track -> track.artistId == id }
-        },
+        artistId,
+        nameKey,
+        allTracks,
         localTracks,
         artist,
-    ) { (id, server), local, current ->
-        val name = current?.name?.trim()?.lowercase()
-        val fromPhone = local.filter { file ->
-            name != null && file.artist.trim().lowercase() == name && file.artistId != id
+    ) { id, key, library, local, current ->
+        if (key != null) {
+            (library + local)
+                .filter { artistKey(it.artist) == key }
+                .distinctBy { it.canonicalId ?: it.id }
+                .sortedWith(
+                    compareBy<Track> { it.album }
+                        .thenBy { it.discNumber ?: 1 }
+                        .thenBy { it.trackNumber ?: 0 },
+                )
+        } else {
+            val server = library.filter { track -> track.artistId == id }
+            val name = current?.name?.trim()?.lowercase()
+            val fromPhone = local.filter { file ->
+                name != null && file.artist.trim().lowercase() == name && file.artistId != id
+            }
+            (server + fromPhone).distinctBy { it.canonicalId ?: it.id }
+                .sortedWith(
+                    compareBy<Track> { it.album }
+                        .thenBy { it.discNumber ?: 1 }
+                        .thenBy { it.trackNumber ?: 0 },
+                )
         }
-        (server + fromPhone).distinctBy { it.canonicalId ?: it.id }
-            .sortedWith(
-                compareBy<Track> { it.album }
-                    .thenBy { it.discNumber ?: 1 }
-                    .thenBy { it.trackNumber ?: 0 },
-            )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     /** Albums by id, plus albums that only carry the artist's name (older servers). */
     val albums: StateFlow<List<Album>> = combine(
         artistId,
+        nameKey,
         repository.observeAlbums(),
         artist,
-    ) { id, library, current ->
+    ) { id, key, library, current ->
         val name = current?.name?.trim()?.lowercase()
         val localMine = localTracks.value
-            .filter { it.artistId != id && name != null && it.artist.trim().lowercase() == name }
+            .filter { key != null && artistKey(it.artist) == key }
         val localAlbums = localMine.map { file ->
             Album(
                 id = file.albumId.orEmpty(),
@@ -197,9 +232,13 @@ class ArtistDetailViewModel @Inject constructor(
             )
         }
         val server = library.filter { album ->
-            album.artistId == id ||
-                (album.artistId.isNullOrBlank() && name != null &&
-                    album.artist.trim().lowercase() == name)
+            if (key != null) {
+                artistKey(album.artist) == key
+            } else {
+                album.artistId == id ||
+                    (album.artistId.isNullOrBlank() && name != null &&
+                        album.artist.trim().lowercase() == name)
+            }
         }
         (server + localAlbums).distinctBy { it.id }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { album: Album -> album.name })
@@ -236,7 +275,18 @@ class ArtistDetailViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun bindArtist(id: String) {
-        if (artistId.value != id) artistId.value = id
+        val key = id.takeIf { it.startsWith("artist:") }
+            ?.removePrefix("artist:")
+            ?.takeIf { it.isNotBlank() }
+        nameKey.value = key
+        val targetId = if (key != null) "artist:$key" else id
+        if (artistId.value != targetId) artistId.value = targetId
+        if (key != null) {
+            // Local and YouTube artists have no server row and no getArtistInfo2 entry.
+            remoteImage.value = null
+            viewModelScope.launch { loadProfile(targetId) }
+            return
+        }
         if (!imageCache.containsKey(id)) {
             viewModelScope.launch {
                 val url = runCatching {

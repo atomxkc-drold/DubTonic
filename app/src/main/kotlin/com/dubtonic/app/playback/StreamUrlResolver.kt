@@ -34,6 +34,7 @@ class StreamUrlResolver @Inject constructor(
     private val connectivity: ConnectivityMonitor,
     private val fallback: StreamPlaybackFallback,
     private val youtube: com.dubtonic.app.data.remote.youtube.YoutubeStreamResolver,
+    private val youtubeMusic: com.dubtonic.app.data.repository.YoutubeMusicRepository,
 ) : ResolvingDataSource.Resolver {
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
@@ -88,6 +89,7 @@ class StreamUrlResolver @Inject constructor(
             "yt $videoId client=${stream.client} itag=${stream.itag} " +
                 "mime=${stream.mimeType} bitrate=${stream.bitrate}",
         )
+        youtubeMusic.noteStream(videoId, stream)
         return dataSpec.buildUpon()
             .setUri(stream.url)
             .setKey("dubtonic-yt|$videoId|${stream.itag}")

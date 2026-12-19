@@ -78,7 +78,7 @@ private class ArtistAccumulator(
 private const val LOCAL_ARTIST_PREFIX = "local-artist:"
 
 /** Case/space-insensitive key so "This Curse", "THIS CURSE" and "This  Curse" merge. */
-private fun artistKey(name: String): String =
+internal fun artistKey(name: String): String =
     name.trim().lowercase().replace(Regex("\\s+"), " ")
 
 data class HomeArtistGroups(
@@ -271,14 +271,14 @@ class HomeViewModel @Inject constructor(
         }
         val rows = groups.values.map { acc ->
             HomeArtist(
-                id = acc.serverId
-                    ?: acc.localId
-                    ?: "artist:${artistKey(acc.name)}",
+                // Server artists keep their real id. Local-only and YouTube artists use a
+                // name key, which the artist screen resolves against the library.
+                id = acc.serverId ?: "artist:${artistKey(acc.name)}",
                 name = acc.name,
                 artUri = acc.portraitUrl?.toUri() ?: artUri(acc.coverArtId),
                 plays = acc.plays,
                 favourites = acc.favourites,
-                openable = acc.serverId != null,
+                openable = true,
             )
         }
         HomeArtistGroups(

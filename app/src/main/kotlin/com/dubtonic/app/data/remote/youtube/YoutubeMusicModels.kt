@@ -42,4 +42,26 @@ data class YoutubeAudioStream(
     val bitrate: Int,
     val itag: Int,
     val client: String,
-)
+    /** Reported by the adaptive format; null when the client omits it. */
+    val sampleRateHz: Int? = null,
+    val channels: Int? = null,
+) {
+    /**
+     * YouTube Music usually serves Opus (itag 251, webm) at the top bitrate, with AAC/MP4
+     * as the fallback. Trust the mime type on the stream instead of assuming.
+     */
+    val codec: String
+        get() = when {
+            mimeType.contains("opus", ignoreCase = true) -> "OPUS"
+            mimeType.contains("mp4a", ignoreCase = true) ||
+                mimeType.contains("aac", ignoreCase = true) -> "AAC"
+            mimeType.contains("mpeg", ignoreCase = true) ||
+                mimeType.contains("mp3", ignoreCase = true) -> "MP3"
+            else -> mimeType.substringAfter("audio/", "audio")
+                .substringBefore(';')
+                .substringBefore('"')
+                .uppercase()
+        }
+
+    val bitrateKbps: Int get() = (bitrate + 500) / 1000
+}
