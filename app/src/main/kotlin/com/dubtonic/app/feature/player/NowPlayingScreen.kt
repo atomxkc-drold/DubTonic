@@ -449,12 +449,37 @@ fun NowPlayingScreen(
                     .padding(horizontal = 24.dp, vertical = 8.dp),
             ) {
 
-            TextPill(
-                text = playback.title.ifBlank { "Nothing playing" },
-                fontSize = 23.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f, fill = false)) {
+                    TextPill(
+                        text = playback.title.ifBlank { "Nothing playing" },
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = if (track != null) 0.12f else 0.05f))
+                        .clickable(enabled = track != null) {
+                            showLyrics = true
+                            viewModel.loadLyrics()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = PlayerIcons.Lyrics,
+                        contentDescription = "Lyrics",
+                        tint = Color.White.copy(alpha = if (track != null) 0.85f else 0.3f),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
 
             Spacer(Modifier.height(8.dp))
 
@@ -898,6 +923,7 @@ fun NowPlayingScreen(
                 title = track?.title ?: playback.title,
                 artist = track?.artist ?: playback.artist,
                 ui = lyricsUi,
+                positionMs = viewModel.positionMs,
                 onDismiss = {
                     showLyrics = false
                     viewModel.clearLyrics()

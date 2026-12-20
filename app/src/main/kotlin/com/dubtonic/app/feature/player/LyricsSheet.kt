@@ -7,8 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -16,13 +17,21 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dubtonic.app.data.repository.LyricLine
 import com.dubtonic.app.ui.chrome.LocalChrome
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Lyrics for whatever is playing, from LRCLIB. Server, local and YouTube rows all carry
@@ -34,6 +43,7 @@ fun LyricsSheet(
     title: String,
     artist: String,
     ui: PlayerViewModel.LyricsUi,
+    positionMs: StateFlow<Long>,
     onDismiss: () -> Unit,
 ) {
     val chrome = LocalChrome.current
@@ -96,26 +106,17 @@ fun LyricsSheet(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                ui.lyrics != null -> {
-                    Column(
-                        modifier = Modifier
-                            .heightIn(max = 420.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = ui.lyrics.text,
-                            color = chrome.ink,
-                            style = MaterialTheme.typography.bodyMedium,
-                            lineHeight = 22.sp,
-                        )
-                    }
+                ui.lyrics != null && ui.lyrics.lines.isNotEmpty() -> {
+                    SyncedLyrics(
+                        lines = ui.lyrics.lines,
+                        positionMs = positionMs,
+                    )
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        text = if (ui.lyrics.synced) {
-                            "Synced lyrics · LRCLIB"
+                        text = if (ui.lyrics.wordSynced) {
+                            "Word-synced · LRCLIB"
                         } else {
-                            "Lyrics · LRCLIB"
+                            "Line-synced · LRCLIB"
                         },
                         color = chrome.muted,
                         fontSize = 9.sp,
@@ -123,7 +124,80 @@ fun LyricsSheet(
                         letterSpacing = 0.6.sp,
                     )
                 }
+                ui.lyrics != null -> {
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        item {
+                            Text(
+                                text = ui.lyrics.text,
+                                color = chrome.ink,
+                                style = MaterialTheme.typography.bodyMedium,
+                                lineHeight = 22.sp,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = "Lyrics · LRCLIB",
+                        color = chrome.muted,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.6.sp,
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun SyncedLyrics(lines: List<LyricLine>, positionMs: StateFlow<Long>) {
+    val chrome = LocalChrome.current
+    val position by positionMs.collectAsState()
+    val current = lines.indexOfLast { it.timeMs <= position }
+    val listState = rememberLazyListState()
+    LaunchedEffect(current) {
+        if (current >= 0) {
+            listState.animateScrollToItem(current.coerceAtMost(lines.lastIndex))
+        }
+    }
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.heightIn(max = 430.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        itemsIndexed(lines) { index, line ->
+            val active = index == current
+            val past = current >= 0 && index < current
+            val lineColor = when {
+                active -> chrome.ink
+                past -> chrome.muted.copy(alpha = 0.55f)
+                else -> chrome.muted.copy(alpha = 0.82f)
+            }
+            val text = if (active && line.words.isNotEmpty()) {
+                buildAnnotatedString {
+                    line.words.forEach { word ->
+                        val sung = position >= word.timeMs
+                        withStyle(
+                            SpanStyle(
+                                color = if (sung) chrome.accent else lineColor,
+                                fontWeight = if (sung) FontWeight.Bold else FontWeight.Normal,
+                            ),
+                        ) {
+                            append(word.text)
+                        }
+                    }
+                }
+            } else {
+                buildAnnotatedString { append(line.text) }
+            }
+            Text(
+                text = text,
+                color = lineColor,
+                fontSize = if (active) 17.sp else 15.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                lineHeight = 23.sp,
+                modifier = Modifier.padding(vertical = 1.dp),
+            )
         }
     }
 }
