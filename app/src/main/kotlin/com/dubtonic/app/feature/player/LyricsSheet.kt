@@ -19,7 +19,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -152,7 +152,7 @@ fun LyricsSheet(
 @Composable
 private fun SyncedLyrics(lines: List<LyricLine>, positionMs: StateFlow<Long>) {
     val chrome = LocalChrome.current
-    val position by positionMs.collectAsState()
+    val position by positionMs.collectAsStateWithLifecycle()
     val current = lines.indexOfLast { it.timeMs <= position }
     val listState = rememberLazyListState()
     LaunchedEffect(current) {

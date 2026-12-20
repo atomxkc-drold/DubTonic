@@ -1599,12 +1599,10 @@ internal fun TopRatedList(
         return
     }
     val visible = tracks.size.coerceAtMost(TOP_RATED_VISIBLE_ROWS)
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(TopRatedRowHeight * visible),
-    ) {
-        itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+    // Ten fixed rows: a plain Column avoids a nested lazy scroll inside the home scroll and
+    // removes a measure/scroll pass from the busiest section.
+    Column(Modifier.fillMaxWidth()) {
+        tracks.take(visible).forEachIndexed { index, track ->
             // The title keeps the cover's colour; the artist line is a plain subtitle pill
             // now, so the row stays readable instead of stacking two tinted capsules.
             var tint by remember(track.id) { mutableStateOf(accent) }

@@ -258,7 +258,7 @@ data class UiSettings(
      */
     val scrollMotionBlur: Boolean = true,
     /** Dial from 0 (off) to 100 (strongest). */
-    val motionBlurIntensity: Int = 55,
+    val motionBlurIntensity: Int = 40,
     /** How the Music Dial section dresses the era dial with album art. */
     val timeMachineMotion: TimeMachineMotion = TimeMachineMotion.ORBIT,
     /** Order of the Home shelf pills. Names are checked in SettingsEngine. */
@@ -368,7 +368,7 @@ data class ThemePreset(
     val animationScale: Float = 1f,
     val reducedMotion: Boolean = false,
     val scrollBlurMode: ScrollBlurMode = ScrollBlurMode.MOTION,
-    val motionBlurIntensity: Int = 55,
+    val motionBlurIntensity: Int = 40,
     val nowPlayingArtSize: Int = 1,
 )
 

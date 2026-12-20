@@ -96,8 +96,8 @@ fun Modifier.motionBlurScroll(
 }
 
 object MotionBlur {
-    /** Strongest blur the dial can reach, in dp. */
-    const val MAX_RADIUS = 12f
+    /** Strongest blur while scrolling, in dp. Full-screen RenderEffect is costly. */
+    const val MAX_RADIUS = 8f
 
     /** How far a scroll delta travels, relative to the maximum radius. */
     const val DELTA_TO_RADIUS = 1.4f
