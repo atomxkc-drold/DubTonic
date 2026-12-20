@@ -55,6 +55,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +87,7 @@ import com.dubtonic.app.ui.chrome.PillInk
 import com.dubtonic.app.ui.chrome.captureStickyBackdrop
 import com.dubtonic.app.ui.chrome.rememberStickyBackdropLayer
 import com.dubtonic.app.ui.theme.PillShape
+import com.dubtonic.app.ui.theme.saturate
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.local.toTrack
 import com.dubtonic.app.domain.settings.HomeShelf
@@ -181,6 +184,20 @@ fun HomeScreen(
         com.dubtonic.app.ui.chrome.lightCanvas()
     }
     val accent = if (dark) aurora.glow else lerp(aurora.glow, Color(0xFF0E2A24), 0.55f)
+    // The dial used the soft aurora glow, which reads lavender-grey over the dark wall.
+    // Take the most luminous extracted accent and push its saturation so the ring and lens
+    // chips wear the playing cover's actual colour.
+    val vividAccent = remember(colors, dark) {
+        val source = (listOf(colors.primary, colors.secondary) + colors.accents)
+            .maxByOrNull { candidate ->
+                val hsv = FloatArray(3)
+                android.graphics.Color.colorToHSV(candidate.toArgb(), hsv)
+                hsv[1] * (0.4f + hsv[2] * 0.6f)
+            }
+            ?: colors.primary
+        val vivid = saturate(source, 1.45f)
+        if (dark) vivid else lerp(vivid, Color(0xFF0E2A24), 0.22f)
+    }
     val motion = remember(ui) { SpringSpecs(ui) }
     val animate = !ui.reducedMotion
     val scroll = rememberScrollState()
@@ -687,7 +704,7 @@ fun HomeScreen(
                         TimeMachineLensPicker(
                             selected = ui.timeMachineLens,
                             onSelect = viewModel::setTimeMachineLens,
-                            accent = accent,
+                            accent = vividAccent,
                             ink = ink,
                             muted = muted,
                         )
@@ -718,7 +735,7 @@ fun HomeScreen(
                         EraDial(
                             buckets = buckets,
                             selected = selectedEra,
-                            accent = accent,
+                            accent = vividAccent,
                             ink = ink,
                             muted = muted,
                             animate = animate,

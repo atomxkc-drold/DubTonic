@@ -112,6 +112,7 @@ import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.icons.UsbMark
 import com.dubtonic.app.ui.icons.YtMusicMark
 import com.dubtonic.app.ui.theme.inkOn
+import com.dubtonic.app.ui.theme.FavoriteGold
 import com.dubtonic.app.ui.theme.ratingColor
 import com.dubtonic.app.ui.theme.saturate
 import kotlin.math.roundToInt
@@ -1685,7 +1686,9 @@ private fun RatingStars(
     ink: Color,
     modifier: Modifier = Modifier,
 ) {
-    val tint = if (rating > 0f) ratingColor(rating, ink) else ink.copy(alpha = 0.3f)
+    // Top 10 reads as a gold five-star strip; the empty stars keep a faint gold outline
+    // instead of falling back to grey.
+    val tint = FavoriteGold
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -1695,7 +1698,7 @@ private fun RatingStars(
             RatingStar(
                 fraction = (rating - (star - 1)).coerceIn(0f, 1f),
                 tint = tint,
-                emptyTint = ink.copy(alpha = 0.22f),
+                emptyTint = FavoriteGold.copy(alpha = 0.30f),
             )
         }
     }

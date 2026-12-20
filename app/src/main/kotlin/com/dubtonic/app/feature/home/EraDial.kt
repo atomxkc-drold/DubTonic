@@ -473,7 +473,7 @@ private fun EraRing(
 
             if (isSelected) {
                 drawArc(
-                    color = accent.copy(alpha = 0.22f),
+                    color = accent.copy(alpha = 0.30f),
                     startAngle = -90f + bucket.startDegrees + spin.value,
                     sweepAngle = sweep,
                     useCenter = false,
@@ -484,7 +484,9 @@ private fun EraRing(
             }
 
             drawArc(
-                color = if (isSelected) accent else ink.copy(alpha = baseAlpha),
+                // Every segment carries the playing album's colour; the selected decade is
+                // simply the brightest, thickest one instead of the only coloured slice.
+                color = accent.copy(alpha = if (isSelected) 1f else baseAlpha),
                 startAngle = -90f + bucket.startDegrees + spin.value,
                 sweepAngle = sweep,
                 useCenter = false,
