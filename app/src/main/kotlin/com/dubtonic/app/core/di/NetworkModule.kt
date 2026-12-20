@@ -4,6 +4,7 @@ import android.content.Context
 import com.dubtonic.app.data.remote.AudioDbApi
 import com.dubtonic.app.data.remote.CoverArtArchiveApi
 import com.dubtonic.app.data.remote.ItunesApi
+import com.dubtonic.app.data.remote.LrclibApi
 import com.dubtonic.app.data.remote.PrivacyGateInterceptor
 import com.dubtonic.app.data.remote.SubsonicApi
 import com.dubtonic.app.data.remote.SubsonicAuthInterceptor
@@ -266,6 +267,18 @@ object NetworkModule {
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
         .create(ItunesApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideLrclibApi(
+        @Named(METADATA_CLIENT) client: OkHttpClient,
+        json: Json,
+    ): LrclibApi = Retrofit.Builder()
+        .baseUrl("https://lrclib.net/")
+        .client(client)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+        .create(LrclibApi::class.java)
 
     const val METADATA_CLIENT = "metadata"
 }

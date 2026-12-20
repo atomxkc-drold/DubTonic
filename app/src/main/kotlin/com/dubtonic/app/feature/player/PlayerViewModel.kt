@@ -16,6 +16,8 @@ import com.dubtonic.app.data.remote.ServerHealthMonitor
 import com.dubtonic.app.data.remote.SubsonicCredentialsStore
 import com.dubtonic.app.data.remote.SubsonicSession
 import com.dubtonic.app.data.remote.SubsonicUrls
+import com.dubtonic.app.data.repository.LyricsRepository
+import com.dubtonic.app.data.repository.TrackLyrics
 import com.dubtonic.app.data.repository.YoutubeMusicRepository
 import com.dubtonic.app.domain.settings.AppSettings
 import com.dubtonic.app.domain.settings.AudioCodec
@@ -90,6 +92,7 @@ class PlayerViewModel @Inject constructor(
     private val urls: SubsonicUrls,
     private val scrobbler: com.dubtonic.app.data.scrobble.ListenBrainzScrobbler,
     private val youtubeMusic: YoutubeMusicRepository,
+    private val lyricsRepository: LyricsRepository,
 ) : ViewModel() {
 
     val session: StateFlow<SubsonicSession?> = credentials.session
@@ -113,6 +116,29 @@ class PlayerViewModel @Inject constructor(
     ) { uri, mode, forced -> Triple(uri, mode, forced) }
         .mapLatest { (uri, mode, _) -> paletteRepository.colorsFor(uri, mode.first) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlbumColors())
+
+    data class LyricsUi(
+        val loading: Boolean = false,
+        val lyrics: TrackLyrics? = null,
+        val loaded: Boolean = false,
+    )
+
+    private val _lyrics = MutableStateFlow(LyricsUi())
+    val lyrics: StateFlow<LyricsUi> = _lyrics.asStateFlow()
+
+    fun loadLyrics() {
+        val track = details.value ?: return
+        if (_lyrics.value.loading) return
+        _lyrics.value = LyricsUi(loading = true)
+        viewModelScope.launch {
+            val result = runCatching { lyricsRepository.forTrack(track) }.getOrNull()
+            _lyrics.value = LyricsUi(lyrics = result, loaded = true)
+        }
+    }
+
+    fun clearLyrics() {
+        _lyrics.value = LyricsUi()
+    }
 
     val appSettings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())

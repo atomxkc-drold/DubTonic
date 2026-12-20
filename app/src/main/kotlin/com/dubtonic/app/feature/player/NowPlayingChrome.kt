@@ -669,6 +669,9 @@ internal fun NowPlayingMenu(
     onSaveBackdrop: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenSettings: () -> Unit,
+    onLyrics: () -> Unit,
+    canEditMetadata: Boolean,
+    onEditMetadata: () -> Unit,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -692,6 +695,22 @@ internal fun NowPlayingMenu(
                         onOpenQueue()
                     },
                 )
+                MenuRow(
+                    label = "Lyrics",
+                    onClick = {
+                        onDismiss()
+                        onLyrics()
+                    },
+                )
+                if (canEditMetadata) {
+                    MenuRow(
+                        label = "Edit metadata…",
+                        onClick = {
+                            onDismiss()
+                            onEditMetadata()
+                        },
+                    )
+                }
                 MenuRow(
                     label = if (shuffleEnabled) "Shuffle · On" else "Shuffle · Off",
                     onClick = onShuffle,

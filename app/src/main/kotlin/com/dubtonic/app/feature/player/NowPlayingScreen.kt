@@ -102,6 +102,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import androidx.media3.common.Player
+import android.content.Intent
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
+import com.dubtonic.app.BuildConfig
 import com.dubtonic.app.R
 import com.dubtonic.app.core.model.AudioSourceType
 import com.dubtonic.app.core.model.PlaybackSource
@@ -183,6 +188,7 @@ fun NowPlayingScreen(
     }
     val relatedMix by viewModel.relatedMix.collectAsStateWithLifecycle()
     val relatedNotice by viewModel.relatedNotice.collectAsStateWithLifecycle()
+    val lyricsUi by viewModel.lyrics.collectAsStateWithLifecycle()
     // YouTube Music has no in-app download; the button hands the song to an app the user
     // picked in Settings instead.
     val fromYoutubeMusic = track?.isYoutubeMusic == true ||
@@ -197,6 +203,7 @@ fun NowPlayingScreen(
     var showQueue by remember { mutableStateOf(false) }
     var showLinks by remember { mutableStateOf(false) }
     var showRelated by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
     var showDownloadApps by remember { mutableStateOf(false) }
     var showOutputList by remember { mutableStateOf(false) }
     var editingOutputKey by remember { mutableStateOf<String?>(null) }
@@ -667,6 +674,54 @@ fun NowPlayingScreen(
                         },
                         onOpenQueue = { showQueue = true },
                         onOpenSettings = onOpenSettings,
+                        onLyrics = {
+                            showLyrics = true
+                            viewModel.loadLyrics()
+                        },
+                        canEditMetadata = !track?.localUri.isNullOrBlank(),
+                        onEditMetadata = {
+                            val raw = track?.localUri.orEmpty()
+                            val uri = runCatching {
+                                if (raw.startsWith("file:")) {
+                                    val path = android.net.Uri.parse(raw).path
+                                        ?: error("No file path")
+                                    FileProvider.getUriForFile(
+                                        context,
+                                        "${BuildConfig.APPLICATION_ID}.files",
+                                        File(path),
+                                    )
+                                } else {
+                                    raw.toUri()
+                                }
+                            }.getOrNull()
+                            if (uri == null) {
+                                Toast.makeText(
+                                    context,
+                                    "Download this song before editing its file",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                val intent = Intent(Intent.ACTION_EDIT)
+                                    .setDataAndType(uri, "audio/*")
+                                    .addFlags(
+                                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                                    )
+                                val chooser = Intent.createChooser(intent, "Edit metadata")
+                                chooser.addFlags(
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                                )
+                                runCatching { context.startActivity(chooser) }
+                                    .onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "No metadata editor found",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                            }
+                        },
                     )
                 }
             }
@@ -838,6 +893,17 @@ fun NowPlayingScreen(
 
         }
 
+        if (showLyrics) {
+            LyricsSheet(
+                title = track?.title ?: playback.title,
+                artist = track?.artist ?: playback.artist,
+                ui = lyricsUi,
+                onDismiss = {
+                    showLyrics = false
+                    viewModel.clearLyrics()
+                },
+            )
+        }
         if (showAddToPlaylist) {
             track?.let { current ->
                 AddToPlaylistSheet(

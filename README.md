@@ -37,6 +37,9 @@ The badge is the only place the source should show.
 - **The same actions everywhere.** A YouTube or on-device row has the same menu as a server
   song: favourite, play next, add to queue, add to playlist. Now Playing's heart, playlist
   button and related-mix sparkle work for all three sources.
+- **Lyrics and tag editing.** Now Playing → More → Lyrics pulls plain or synced lyrics from
+  LRCLIB for any source. The same menu opens a downloaded or on-device file in a third-party
+  metadata editor through a chooser.
 - **A real player.** Media3 / ExoPlayer with a MediaSession, queue, shuffle, repeat, gapless
   playback, headset controls, a notification and a mini player. Bluetooth codecs and USB DACs
   are reported in the UI.
