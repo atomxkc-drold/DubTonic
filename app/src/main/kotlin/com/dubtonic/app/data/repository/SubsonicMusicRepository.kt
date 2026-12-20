@@ -47,6 +47,7 @@ import com.dubtonic.app.data.remote.SubsonicUrls
 import com.dubtonic.app.data.remote.StreamUri
 import com.dubtonic.app.data.remote.dto.AlbumDto
 import com.dubtonic.app.data.remote.dto.AlbumWithSongsDto
+import com.dubtonic.app.data.remote.dto.SongDto
 import com.dubtonic.app.data.remote.dto.ArtistDto
 import com.dubtonic.app.data.remote.subsonicCall
 import com.dubtonic.app.data.remote.toAlbum
@@ -709,6 +710,19 @@ class SubsonicMusicRepository @Inject constructor(
             var trackCount = 0
             var failedAlbums = 0
             val uniqueAlbums = albumSources.distinctBy { it.id }
+            // Songs first when the server can page a whole search. This is one request per
+            // 500 songs instead of one getAlbum per album, so a large library no longer
+            // trips a request-rate limit. Only a complete listing is trusted.
+            val bulk = runCatching { fetchBulkSongs() }
+                .getOrDefault(SongBulk(emptyList(), complete = false))
+            if (bulk.complete && bulk.songs.isNotEmpty()) {
+                bulk.songs.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
+                    trackDao.upsertSynced(chunk.map { it.toTrack(now).toEntity() })
+                }
+                trackCount = bulk.songs.size
+                albumCount = uniqueAlbums.size
+                runCatching { albumDao.markAllSynced(now) }
+            } else {
             // A row in `albums` is metadata, not proof that its songs ever arrived. Mark
             // track-less albums as unsynced so an interrupted crawl resumes next run.
             runCatching { albumDao.resetAlbumsWithoutTracks() }
@@ -779,6 +793,7 @@ class SubsonicMusicRepository @Inject constructor(
             albumCount = albumsDone.get()
             trackCount = tracksDone.get()
             failedAlbums = albumsFailed.get()
+            }
             // Two server folders can expose the same file under different song and album
             // ids. Keep the best copy so the library lists one row per track.
             runCatching { dedupeServerTracks() }
@@ -805,6 +820,42 @@ class SubsonicMusicRepository @Inject constructor(
      * reverse proxy can send. Anything else is a miss for this run; the album stays
      * unsynced and the next run picks it up.
      */
+
+    private data class SongBulk(val songs: List<SongDto>, val complete: Boolean)
+
+    /**
+     * Paged `search3` with an empty query: Navidrome/OpenSubsonic returns the whole song
+     * table. If the server does not support an empty query or ignores `songOffset`, the
+     * result is marked incomplete and the caller falls back to the per-album crawl.
+     */
+    private suspend fun fetchBulkSongs(): SongBulk {
+        val collected = LinkedHashMap<String, SongDto>()
+        var offset = 0
+        repeat(MAX_SONG_PAGES) {
+            val body = api.search3(
+                urls.rest("search3"),
+                query = "",
+                songCount = SONG_PAGE_SIZE,
+                albumCount = 0,
+                artistCount = 0,
+                songOffset = offset,
+            ).validated()
+            val page = body.searchResult3?.song.orEmpty()
+                .filter { it.id.isNotBlank() && it.isDir != true }
+            val before = collected.size
+            page.forEach { song -> collected.putIfAbsent(song.id, song) }
+            val added = collected.size - before
+            if (page.isEmpty() || page.size < SONG_PAGE_SIZE) {
+                return SongBulk(collected.values.toList(), complete = true)
+            }
+            if (added == 0) {
+                // The server ignored songOffset: one page is not the library.
+                return SongBulk(collected.values.toList(), complete = false)
+            }
+            offset += SONG_PAGE_SIZE
+        }
+        return SongBulk(collected.values.toList(), complete = false)
+    }
     private suspend fun fetchAlbumDetail(albumId: String, gate: Semaphore): AlbumWithSongsDto? {
         repeat(ALBUM_DETAIL_ATTEMPTS) { attempt ->
             try {
@@ -1254,6 +1305,8 @@ class SubsonicMusicRepository @Inject constructor(
         const val ALBUM_RETRY_BASE_MS = 8_000L
         /** Albums per run, sized to finish inside a WorkManager window. */
         const val ALBUM_BATCH = 450
+        const val SONG_PAGE_SIZE = 500
+        const val MAX_SONG_PAGES = 400
         const val PLAYLIST_FETCH_CONCURRENCY = 3
         const val COPY_BUFFER_BYTES = 64 * 1024
         const val PROGRESS_INTERVAL_MS = 200L

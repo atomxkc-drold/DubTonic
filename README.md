@@ -25,6 +25,9 @@ The badge is the only place the source should show.
   scanned directly; YouTube Music is an embedded web surface for the catalogue the server cannot
   hold. Canonical track ids merge a downloaded copy with its server row, so playback picks the
   best source without asking.
+- **Songs first.** A paged bulk search fills the song table before album details, so a large
+  Navidrome library syncs in seconds instead of one `getAlbum` request per album. Servers
+  without an empty-query search fall back to the per-album crawl automatically.
 - **No duplicate rows.** If the server exposes several music folders, Settings lets you choose
   which ones feed the library. Overlapping scans are also merged by title, artist, album and
   duration, keeping the best copy (a download outranks a stream).

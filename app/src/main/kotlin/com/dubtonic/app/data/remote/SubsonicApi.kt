@@ -78,6 +78,8 @@ interface SubsonicApi {
         @Query("songCount") songCount: Int = 100,
         @Query("albumCount") albumCount: Int = 50,
         @Query("artistCount") artistCount: Int = 50,
+        /** OpenSubsonic extension; servers that ignore it repeat page 0. */
+        @Query("songOffset") songOffset: Int = 0,
     ): SubsonicEnvelope<SearchBody>
 
     @GET
