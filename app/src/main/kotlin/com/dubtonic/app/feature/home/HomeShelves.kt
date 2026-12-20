@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -55,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -817,7 +819,18 @@ fun VibeStackRail(
     onPlay: (VibeStack) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val railState = rememberLazyListState()
+    // LazyRow restores its last scroll position across visits; the radio shelf used to open
+    // at its right edge. Glide back to the first mix when the section appears instead.
+    LaunchedEffect(stacks.size, stacks.firstOrNull()?.id) {
+        if (railState.firstVisibleItemIndex != 0 ||
+            railState.firstVisibleItemScrollOffset != 0
+        ) {
+            railState.animateScrollToItem(0)
+        }
+    }
     LazyRow(
+        state = railState,
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -830,6 +843,7 @@ fun VibeStackRail(
                 ink = ink,
                 muted = muted,
                 motion = motion,
+                modifier = Modifier.animateItem(),
                 onOpen = { onOpen(stack, index) },
                 onPlay = { onPlay(stack) },
             )
@@ -846,6 +860,7 @@ private fun VibeStackCard(
     ink: Color,
     muted: Color,
     motion: SpringSpecs,
+    modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onPlay: () -> Unit,
 ) {
@@ -860,7 +875,7 @@ private fun VibeStackCard(
     val covers = stack.coverArtIds
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .width(178.dp)
             .height(218.dp)
             .graphicsLayer {

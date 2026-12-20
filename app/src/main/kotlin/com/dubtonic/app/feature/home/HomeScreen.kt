@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -198,6 +200,12 @@ fun HomeScreen(
         val vivid = saturate(source, 1.45f)
         if (dark) vivid else lerp(vivid, Color(0xFF0E2A24), 0.22f)
     }
+    // Morph the dial accent with the album instead of snapping between hues.
+    val dialAccent by animateColorAsState(
+        targetValue = vividAccent,
+        animationSpec = if (ui.reducedMotion) snap() else tween(durationMillis = 700),
+        label = "dialAccent",
+    )
     val motion = remember(ui) { SpringSpecs(ui) }
     val animate = !ui.reducedMotion
     val scroll = rememberScrollState()
@@ -704,7 +712,7 @@ fun HomeScreen(
                         TimeMachineLensPicker(
                             selected = ui.timeMachineLens,
                             onSelect = viewModel::setTimeMachineLens,
-                            accent = vividAccent,
+                            accent = dialAccent,
                             ink = ink,
                             muted = muted,
                         )
@@ -735,7 +743,7 @@ fun HomeScreen(
                         EraDial(
                             buckets = buckets,
                             selected = selectedEra,
-                            accent = vividAccent,
+                            accent = dialAccent,
                             ink = ink,
                             muted = muted,
                             animate = animate,
