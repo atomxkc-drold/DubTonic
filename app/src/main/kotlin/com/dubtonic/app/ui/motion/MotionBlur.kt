@@ -85,7 +85,10 @@ fun Modifier.motionBlurScroll(
         .nestedScroll(connection)
         .graphicsLayer {
             renderEffect = if (radius > 0.1f) {
-                BlurEffect(radius, radius, TileMode.Decal)
+                // Clamp, not Decal: Decal makes everything outside the scroll layer transparent,
+                // which cut the first pill or title at the top/left edge while a swipe
+                // blurred the surface. Clamp extends the edge pixels instead.
+                BlurEffect(radius, radius, TileMode.Clamp)
             } else {
                 null
             }
