@@ -24,6 +24,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
@@ -115,7 +116,9 @@ import com.dubtonic.app.ui.theme.inkOn
 import com.dubtonic.app.ui.theme.FavoriteGold
 import com.dubtonic.app.ui.theme.ratingColor
 import com.dubtonic.app.ui.theme.saturate
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Ring lens selector: quality, song year, genre or plays. */
 @Composable
@@ -401,13 +404,11 @@ internal fun CollectionCard(
                         StorageLegend("IMAGES", shares[3], ImageGreen, ink)
                     }
                     Spacer(Modifier.width(8.dp))
-                    StorageDonut(
+                    StoragePie3D(
                         shares = shares,
                         colors = storageColors,
-                        centerTop = formatGb(totalBytes),
-                        centerBottom = "GB",
                         ink = ink,
-                        modifier = Modifier.size(92.dp),
+                        modifier = Modifier.size(104.dp),
                     )
                 }
             }
@@ -965,81 +966,91 @@ private fun StorageMeterRow(
     }
 }
 
-/** Circle graph for the storage slices, with the total in the hole. */
+/**
+ * The storage split as a matte 3D pie. Same four slices as the bars and the dial — server,
+ * local, cache and images bytes from this app's own storage — with the largest slice
+ * exploded and every slice extruded downward for depth. No external data.
+ */
 @Composable
-private fun StorageDonut(
+private fun StoragePie3D(
     shares: List<Float>,
     colors: List<Color>,
-    centerTop: String,
-    centerBottom: String,
     ink: Color,
     modifier: Modifier = Modifier,
 ) {
-    // A single soft reveal: the ring grows out of its matte track instead of snapping in.
     val reveal = remember { Animatable(0f) }
-    val sliceSum = shares.sum()
-    LaunchedEffect(sliceSum, shares) {
+    LaunchedEffect(shares) {
         reveal.snapTo(0f)
         reveal.animateTo(1f, tween(durationMillis = 650, easing = FastOutSlowInEasing))
     }
-    val litSlices = shares.count { it > 0f }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 11.dp.toPx()
-            val inset = stroke / 2f
-            val extent = this.size.minDimension
-            val arcSize = Size(extent - stroke, extent - stroke)
-            drawArc(
-                color = ink.copy(alpha = 0.09f),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-            var start = -90f
-            shares.forEachIndexed { index, share ->
-                if (share <= 0f) return@forEachIndexed
-                val sweep = (share / 100f) * 360f * reveal.value
-                // The separating gap follows the slice so a sliver never disappears under it,
-                // and a single full slice gets no gap at all.
-                val gap = if (litSlices > 1) minOf(1.8f, sweep * 0.30f) else 0f
-                drawArc(
-                    color = colors[index],
-                    startAngle = start + gap / 2f,
-                    sweepAngle = (sweep - gap).coerceAtLeast(sweep * 0.40f),
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+    Canvas(modifier) {
+        val total = shares.sum().takeIf { it > 0f } ?: return@Canvas
+        val depth = 14.dp.toPx()
+        val rx = size.width * 0.41f
+        val ry = size.height * 0.26f
+        val cx = size.width / 2f
+        val topCy = size.height / 2f - depth / 2f
+        val maxShare = shares.maxOrNull() ?: 0f
+        data class Slice(
+            val index: Int,
+            val start: Float,
+            val sweep: Float,
+            val mid: Float,
+            val dx: Float,
+            val dy: Float,
+        )
+        var startAngle = -90f
+        val slices = shares.mapIndexed { index, share ->
+            val sweep = share / total * 360f * reveal.value
+            val mid = startAngle + sweep / 2f
+            val explode = if (share > 0f && share >= maxShare) 5.dp.toPx() * reveal.value else 0f
+            val dx = cos(Math.toRadians(mid.toDouble())).toFloat() * explode
+            val dy = sin(Math.toRadians(mid.toDouble())).toFloat() * explode
+            val slice = Slice(index, startAngle, sweep, mid, dx, dy)
+            startAngle += sweep
+            slice
+        }.filter { it.sweep > 0.05f }
+            // Back of the disc first, front last, so the side walls overlap correctly.
+            .sortedBy { sin(Math.toRadians(it.mid.toDouble())) }
+        slices.forEach { slice ->
+            val gap = 1.2f
+            val sweep = (slice.sweep - gap).coerceAtLeast(0.3f)
+            val top = Offset(cx + slice.dx, topCy + slice.dy)
+            val side = lerp(colors[slice.index], Color.Black, 0.36f)
+            // Extrusion: ten thin wedges down to the base make a solid matte edge.
+            for (step in 10 downTo 1) {
+                val y = top.y + depth * step / 10f
+                drawPath(
+                    path = wedgePath(top.x, y, rx, ry, slice.start + gap / 2f, sweep),
+                    color = side,
                 )
-                start += sweep
             }
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-        ) {
-            Text(
-                text = centerTop,
-                color = ink,
-                fontSize = 16.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-            )
-            Text(
-                text = centerBottom,
-                color = ink.copy(alpha = 0.55f),
-                fontSize = 7.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.7.sp,
-                maxLines = 1,
+            drawPath(
+                path = wedgePath(top.x, top.y, rx, ry, slice.start + gap / 2f, sweep),
+                color = colors[slice.index],
             )
         }
     }
+}
+
+private fun wedgePath(
+    cx: Float,
+    cy: Float,
+    rx: Float,
+    ry: Float,
+    startAngle: Float,
+    sweep: Float,
+): Path {
+    val path = Path()
+    path.moveTo(cx, cy)
+    path.arcTo(
+        rect = Rect(cx - rx, cy - ry, cx + rx, cy + ry),
+        startAngleDegrees = startAngle,
+        sweepAngleDegrees = sweep,
+        forceMoveTo = false,
+    )
+    path.close()
+    return path
 }
 
 /** One decimal only when the rounded value would hide a real slice. */
