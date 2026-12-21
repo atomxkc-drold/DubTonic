@@ -1123,7 +1123,7 @@ internal fun SettingsFooter() {
                             .clip(RoundedCornerShape(6.dp)),
                     )
                     Text(
-                        text = "{OmniDex}",
+                        text = "OmniDex",
                         color = chrome.accent,
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,

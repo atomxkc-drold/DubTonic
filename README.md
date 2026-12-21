@@ -135,7 +135,7 @@ control.
 
 ## Status
 
-`0.1.0` is an active rebuild of the Flynx idea: a music player that behaves the same whatever the
+`1.5.0` is an active rebuild of the Flynx idea: a music player that behaves the same whatever the
 source is. Expect rough edges around release signing and store packaging; the debug build is the
 supported path today. Issues and focused pull requests are welcome.
 
