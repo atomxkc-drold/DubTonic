@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -77,6 +78,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.core.graphics.drawable.toBitmap
 import com.dubtonic.app.R
 import com.dubtonic.app.ui.chrome.LocalChrome
+import com.dubtonic.app.ui.icons.DownloadStyleIcon
 import com.dubtonic.app.ui.theme.PillShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -273,6 +275,13 @@ fun DownloadAppsPopup(
     videoId: String?,
     onEditApps: () -> Unit,
     onDismiss: () -> Unit,
+    /** When non-null, the popup offers "Cache in folder" above the app grid. */
+    cacheLabel: String? = null,
+    cacheCaption: String? = null,
+    cacheHighlighted: Boolean = false,
+    cacheBadge: String? = null,
+    cacheIconStyle: String = "BLUE",
+    onCache: (() -> Unit)? = null,
 ) {
     val chrome = LocalChrome.current
     val context = LocalContext.current
@@ -354,6 +363,72 @@ fun DownloadAppsPopup(
                             color = chrome.muted,
                             style = MaterialTheme.typography.labelMedium,
                         )
+                    }
+                }
+
+                if (onCache != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (cacheHighlighted) {
+                                    chrome.accent.copy(alpha = 0.16f)
+                                } else {
+                                    chrome.ink.copy(alpha = 0.05f)
+                                },
+                            )
+                            .clickable {
+                                onCache()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .then(
+                                    if (cacheHighlighted) {
+                                        Modifier.border(1.5.dp, chrome.accent, CircleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            DownloadStyleIcon(style = cacheIconStyle, size = 34.dp)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = cacheLabel ?: stringResource(R.string.download_cache_title),
+                                color = chrome.ink,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (cacheCaption != null) {
+                                Text(
+                                    text = cacheCaption,
+                                    color = chrome.muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (cacheBadge != null) {
+                            Text(
+                                text = cacheBadge,
+                                color = chrome.accent,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
 

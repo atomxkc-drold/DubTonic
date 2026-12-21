@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -24,6 +27,8 @@ import com.dubtonic.app.domain.repository.SettingsRepository
 import com.dubtonic.app.feature.navigation.AppNavHost
 import com.dubtonic.app.feature.onboarding.OnboardingScreen
 import com.dubtonic.app.feature.player.PlaybackConnection
+import com.dubtonic.app.feature.splash.LaunchMark
+import com.dubtonic.app.feature.splash.LaunchSplash
 import com.dubtonic.app.ui.chrome.ChromeTheme
 import com.dubtonic.app.ui.theme.DubTonicTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -66,9 +71,7 @@ class MainActivity : ComponentActivity() {
                     when {
                         // The first frame waits for the stored flag. Guessing either way
                         // flashes the wrong screen before DataStore answers.
-                        !ready -> androidx.compose.foundation.layout.Box(
-                            Modifier.fillMaxSize().background(Color(0xFF07090B)),
-                        )
+                        !ready -> com.dubtonic.app.feature.splash.LaunchMark()
 
                         !settings.onboardingCompleted -> OnboardingScreen(
                             reducedMotion = settings.ui.reducedMotion,
@@ -84,6 +87,13 @@ class MainActivity : ComponentActivity() {
                                     .navigationBarsPadding()
                                     .padding(bottom = 96.dp, start = 16.dp, end = 16.dp),
                             )
+                            var splashDone by rememberSaveable { mutableStateOf(false) }
+                            if (!splashDone) {
+                                LaunchSplash(
+                                    reducedMotion = settings.ui.reducedMotion,
+                                    onFinished = { splashDone = true },
+                                )
+                            }
                         }
                     }
                 }

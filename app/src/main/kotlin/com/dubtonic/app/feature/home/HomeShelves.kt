@@ -62,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -239,30 +240,36 @@ fun AlbumFan(
                     repeatMode = RepeatMode.Restart,
                 ),
                 label = "fanPhase",
-            ).value
+            )
         } else {
-            0f
+            remember { mutableStateOf(0f) }
         }
+        // Only the draw order needs the phase during composition. Quantising it keeps the
+        // deck from recomposing 60×/s; the actual orbit runs inside graphicsLayer.
+        val phaseStep by remember { derivedStateOf { (phase.value * 8f).toInt() } }
+        val coarsePhase = phaseStep / 8f
 
         repeat(visible) { slot ->
             val card = cards[(current + slot) % count]
-            val angle = phase + slot * angleStep + dragTurn
-            val depth = (cos(angle) + 1f) / 2f
-            val scale = 0.70f + 0.30f * depth
+            val coarseAngle = coarsePhase + slot * angleStep + dragTurn
+            val coarseDepth = (cos(coarseAngle) + 1f) / 2f
             val shape = RoundedCornerShape(16.dp)
 
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(cardWidth)
-                    .zIndex(depth)
+                    .zIndex(coarseDepth)
                     .graphicsLayer {
+                        val angle = phase.value + slot * angleStep + dragTurn
+                        val depth = (cos(angle) + 1f) / 2f
+                        val cardScale = 0.70f + 0.30f * depth
                         translationX = sin(angle) * radiusX
                         translationY = cos(angle) * 22.dp.toPx()
                         rotationZ = sin(angle) * 10f
                         rotationY = sin(angle) * 26f
-                        scaleX = scale
-                        scaleY = scale
+                        scaleX = cardScale
+                        scaleY = cardScale
                         alpha = 0.40f + 0.60f * depth
                         cameraDistance = 14f * density
                     }
@@ -488,7 +495,7 @@ fun SonicFlowCard(
         label = "flowTint",
     )
 
-    val flowProgress: Float = if (animate) {
+    val flowProgress: androidx.compose.runtime.State<Float> = if (animate) {
         rememberInfiniteTransition(label = "flow").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -497,9 +504,9 @@ fun SonicFlowCard(
                 repeatMode = RepeatMode.Restart,
             ),
             label = "flowProgress",
-        ).value
+        )
     } else {
-        0.72f
+        remember { mutableStateOf(0.72f) }
     }
 
     val points = remember(route) { flowPoints(route) }
@@ -700,7 +707,7 @@ private fun FlowWave(
 private fun FlowCovers(
     route: List<Track>,
     points: List<Offset>,
-    progress: Float,
+    progress: androidx.compose.runtime.State<Float>,
     size: androidx.compose.ui.unit.IntSize,
     ink: Color,
     glow: Color,
@@ -720,27 +727,28 @@ private fun FlowCovers(
     val spacing = width / 3.6f
     val period = width + spacing
     val count = ceil(period / spacing).toInt().coerceIn(2, 8)
-    val phase = progress * period
+    val yOffset = (height - coverPx).coerceAtLeast(0f)
 
     repeat(count) { slot ->
-        val raw = (slot * spacing + phase) % period
-        val left = raw - coverPx / 2f
-        // Anything past the right edge is off stage; its twin enters at the left instead.
-        if (left > width) return@repeat
-
-        val yNorm = markerOnPath(points, (raw / width).coerceIn(0f, 1f)).y
-        val top = (yNorm * height - coverPx / 2f)
-            .coerceIn(0f, (height - coverPx).coerceAtLeast(0f))
-
         val track = shuffled[slot % shuffled.size]
         Box(
             modifier = Modifier
-                .offset { androidx.compose.ui.unit.IntOffset(left.roundToInt(), top.roundToInt()) }
+                // The conveyor runs in the draw phase: the card never recomposes while the
+                // loop plays, only its layer transform changes.
+                .graphicsLayer {
+                    val phase = progress.value * period
+                    val raw = (slot * spacing + phase) % period
+                    val left = raw - coverPx / 2f
+                    val yNorm = markerOnPath(points, (raw / width).coerceIn(0f, 1f)).y
+                    translationX = left
+                    translationY = (yNorm * height - coverPx / 2f).coerceIn(0f, yOffset)
+                    alpha = if (left > width) 0f else 1f
+                }
                 .size(cover)
                 .matteShadow(CircleShape, 6.dp)
                 .clip(CircleShape)
                 .background(ink.copy(alpha = 0.35f))
-                
+
                 .clickable(onClick = onTap),
             contentAlignment = Alignment.Center,
         ) {

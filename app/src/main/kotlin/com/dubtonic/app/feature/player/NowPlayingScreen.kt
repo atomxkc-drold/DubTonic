@@ -4,10 +4,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -24,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -90,6 +94,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -114,6 +121,7 @@ import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.local.LocalTrack
 import com.dubtonic.app.domain.settings.AudioCodec
 import com.dubtonic.app.feature.playlist.AddToPlaylistSheet
+import com.dubtonic.app.feature.youtube.DownloadAppsDialog
 import com.dubtonic.app.feature.youtube.DownloadAppsPopup
 import com.dubtonic.app.feature.youtube.rememberDownloadApps
 import com.dubtonic.app.playback.audio.AudioLevelTap
@@ -122,6 +130,10 @@ import com.dubtonic.app.ui.chrome.BrandYellow
 import com.dubtonic.app.ui.chrome.ConnectionPing
 import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.components.SourceWaveRing
+import com.dubtonic.app.ui.icons.LyricsStyleIcon
+import com.dubtonic.app.ui.icons.DownloadStyleIcon
+import com.dubtonic.app.ui.icons.PlaylistStyleIcon
+import com.dubtonic.app.ui.icons.MoreStyleIcon
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.image.AlbumColors
 import com.dubtonic.app.ui.theme.PillShape
@@ -189,6 +201,13 @@ fun NowPlayingScreen(
     val relatedMix by viewModel.relatedMix.collectAsStateWithLifecycle()
     val relatedNotice by viewModel.relatedNotice.collectAsStateWithLifecycle()
     val lyricsUi by viewModel.lyrics.collectAsStateWithLifecycle()
+    val ffmpegVersion by viewModel.ffmpegVersion.collectAsStateWithLifecycle()
+    val ffmpegUpdate by viewModel.ffmpegUpdate.collectAsStateWithLifecycle()
+    // Resolve lyrics as the track changes so the button can show, before it is tapped, whether
+    // this song has words; the same lookup fills the sheet when it opens.
+    LaunchedEffect(track?.id) {
+        if (track != null) viewModel.prepareLyrics()
+    }
     // YouTube Music has no in-app download; the button hands the song to an app the user
     // picked in Settings instead.
     val fromYoutubeMusic = track?.isYoutubeMusic == true ||
@@ -203,12 +222,19 @@ fun NowPlayingScreen(
     var showQueue by remember { mutableStateOf(false) }
     var showLinks by remember { mutableStateOf(false) }
     var showRelated by remember { mutableStateOf(false) }
+    var showFfmpeg by remember { mutableStateOf(false) }
+    var editingLayout by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showDownloadApps by remember { mutableStateOf(false) }
+    var showDownloadAppsEditor by remember { mutableStateOf(false) }
     var showOutputList by remember { mutableStateOf(false) }
     var editingOutputKey by remember { mutableStateOf<String?>(null) }
     var pendingImageKey by remember { mutableStateOf<String?>(null) }
     var saveMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(showFfmpeg) {
+        if (showFfmpeg) viewModel.loadFfmpegVersion()
+    }
+    BackHandler(enabled = editingLayout) { editingLayout = false }
     val savingText = stringResource(R.string.backdrop_saving)
     val savedText = stringResource(R.string.backdrop_saved)
     val failedText = stringResource(R.string.backdrop_save_failed)
@@ -271,6 +297,8 @@ fun NowPlayingScreen(
         else -> 14.dp
     }
     val accent = colors.primary
+    val useDefaultIcons = appSettings.nowPlayingLayout.useDefaultIcons
+    val chrome = LocalChrome.current
 
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
@@ -319,14 +347,16 @@ fun NowPlayingScreen(
                 .fillMaxSize()
                 .graphicsLayer {
                     val pull = (cardOffset / (screenHeightPx * 0.35f)).coerceIn(0f, 1f)
-                    translationY = cardOffset
-                    val scale = 1f - 0.12f * pull
+                    val edit = if (editingLayout) 1f else 0f
+                    translationY = cardOffset - 18.dp.toPx() * edit
+                    val scale = (1f - 0.12f * pull) * (1f - 0.04f * edit)
                     scaleX = scale
                     scaleY = scale
                     shape = RoundedCornerShape(28.dp * pull)
                     clip = true
-                    alpha = 1f - 0.30f * pull
+                    alpha = (1f - 0.30f * pull) * (1f - 0.10f * edit)
                 }
+                .then(if (editingLayout) Modifier.blur(7.dp) else Modifier)
                 .pointerInput(Unit) {
                     val tracker = VelocityTracker()
                     detectDragGestures(
@@ -415,9 +445,9 @@ fun NowPlayingScreen(
                             onDoubleTap = { viewModel.toggleFavorite() },
                         )
                     },
-            ) {
-                ArtworkBackdrop(playback.artworkUri, uiSettings.backdropBlurRadiusDp)
-            }
+            )
+            // The backdrop behind the card already covers the screen, so the card does not
+            // composite a second full-screen blurred copy of the same cover.
 
             Column(
                 Modifier.fillMaxSize(),
@@ -449,408 +479,677 @@ fun NowPlayingScreen(
                     .padding(horizontal = 24.dp, vertical = 8.dp),
             ) {
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.weight(1f, fill = false)) {
-                    TextPill(
-                        text = playback.title.ifBlank { "Nothing playing" },
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = if (track != null) 0.12f else 0.05f))
-                        .clickable(enabled = track != null) {
-                            showLyrics = true
-                            viewModel.loadLyrics()
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = PlayerIcons.Lyrics,
-                        contentDescription = "Lyrics",
-                        tint = Color.White.copy(alpha = if (track != null) 0.85f else 0.3f),
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // The artist · album line is the entry point to both destinations, the same way
-            // the queue opens from the control row.
-            Box(
-                Modifier.clickable(enabled = track != null) { showLinks = true },
-            ) {
-                TextPill(
-                    text = subtitle(playback.artist, playback.album),
-                    fontSize = 14.sp,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1,
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            val bluetoothLink = audioLink?.takeIf { it.fromBluetooth }
-            val youtubeTrack = track?.isYoutubeMusic == true
-            val hasBluetoothLink = outputDevice.isBluetooth && bluetoothLink != null &&
-                (bluetoothLink.codec != null || bluetoothLink.bitrateKbps != null)
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        when {
-                            track != null -> QualityLine(track, accent)
-                            localTrack != null -> LocalQualityLine(localTrack!!)
-                            playback.isLocalSource -> com.dubtonic.app.ui.components.SourcePill(
-                                source = com.dubtonic.app.core.model.PlaybackSource.LOCAL,
-                            )
-                        }
-                        // A YouTube Music row already names the service, so the link's codec
-                        // is the useful second half of the line. Other sources keep their
-                        // codec/bitrate badges here and the full link line below.
-                        if (youtubeTrack && hasBluetoothLink && bluetoothLink != null) {
-                            BluetoothLinkInline(link = bluetoothLink)
-                        }
-                    }
-                }
-                SourceWaveRing(
-                    playing = playback.isPlaying,
-                    source = playback.effectiveSource,
-                    animate = !uiSettings.reducedMotion,
-                    modifier = Modifier.size(38.dp),
-                    fallbackColor = accent,
-                )
-                if (!youtubeTrack) {
-                    ConnectionPing(health = serverHealth)
-                }
-                TechInfoButton(enabled = track != null || localTrack != null) {
-                    showTechInfo = true
-                }
-                if (youtubeTrack && track != null) {
-                    YoutubeShareButton(enabled = true) {
-                        shareYoutubeTrack(context, track)
-                    }
-                }
-            }
-
-            if (!youtubeTrack && hasBluetoothLink && bluetoothLink != null) {
-                Spacer(Modifier.height(4.dp))
-                // Icons instead of "BT" and the codec name, sized to stay on the text line.
+            // Movable Now Playing sections. The order is persisted in
+            // AppSettings.nowPlayingLayout and edited from the 3-dot menu.
+            val titleSection: @Composable () -> Unit = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val linkText = Color.White.copy(alpha = 0.55f)
-                    val tiny = MaterialTheme.typography.labelSmall
-                    val streamRate = track?.sampleRateHz ?: localTrack?.sampleRateHz
-                    if (streamRate != null) {
-                        Text(
-                            text = "SOURCE %.1f kHz".format(streamRate / 1000.0),
-                            color = linkText,
-                            style = tiny,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                        )
-                        Text("·", color = linkText, style = tiny)
-                    }
-                    BluetoothMark(size = 15.dp)
-                    bluetoothLink.codec?.let { codec ->
-                        CodecMark(codec = codec, tint = linkText, height = 14.dp)
-                    }
-                    bluetoothLink.sampleRateHz?.let {
-                        Text("·", color = linkText, style = tiny)
-                        Text(
-                            text = "%.1f kHz".format(it / 1000.0),
-                            color = linkText,
-                            style = tiny,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
+                    appSettings.nowPlayingLayout.title.forEach { item ->
+                        when (item) {
+                            "title" -> {
+                    Box(Modifier.weight(1f, fill = false)) {
+                        TextPill(
+                            text = playback.title.ifBlank { "Nothing playing" },
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
                         )
                     }
-                    bluetoothLink.bitrateKbps?.let {
-                        Text("·", color = linkText, style = tiny)
-                        Text(
-                            text = (if (bluetoothLink.estimated) "~" else "") + "$it kbps",
-                            color = linkText,
-                            style = tiny,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
+                            }
+                            "lyrics" -> {
+                    // Words found: the button takes the accent colour so availability reads at a
+                    // glance. No words (or not looked up yet): it stays neutral glass.
+                    val hasLyrics = track != null && lyricsUi.lyrics != null
+                    if (useDefaultIcons) {
+                        val lyricsFill by animateColorAsState(
+                            targetValue = when {
+                                hasLyrics -> accent
+                                track != null -> Color.White.copy(alpha = 0.12f)
+                                else -> Color.White.copy(alpha = 0.05f)
+                            },
+                            animationSpec = tween(240),
+                            label = "lyricsFill",
                         )
+                        val lyricsInk by animateColorAsState(
+                            targetValue = when {
+                                hasLyrics -> colors.onPrimary
+                                track != null -> Color.White.copy(alpha = 0.85f)
+                                else -> Color.White.copy(alpha = 0.3f)
+                            },
+                            animationSpec = tween(240),
+                            label = "lyricsInk",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(lyricsFill)
+                                .semantics {
+                                    contentDescription = if (hasLyrics) {
+                                        "Lyrics available"
+                                    } else {
+                                        "Lyrics"
+                                    }
+                                }
+                                .clickable(enabled = track != null) {
+                                    showLyrics = true
+                                    viewModel.loadLyrics()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = PlayerIcons.Lyrics,
+                                contentDescription = null,
+                                tint = lyricsInk,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .then(
+                                    if (hasLyrics) {
+                                        Modifier.border(1.5.dp, accent, CircleShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .semantics {
+                                    contentDescription = if (hasLyrics) {
+                                        "Lyrics available"
+                                    } else {
+                                        "Lyrics"
+                                    }
+                                }
+                                .clickable(enabled = track != null) {
+                                    showLyrics = true
+                                    viewModel.loadLyrics()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LyricsStyleIcon(
+                                style = appSettings.nowPlayingLayout.lyricsIconStyle,
+                                size = 34.dp,
+                            )
+                        }
+                    }
+                            }
+                        }
                     }
                 }
-            }
+
 
             Spacer(Modifier.height(8.dp))
+            }
 
-            PlaybackProgress(
-                positionMs = viewModel.positionMs,
-                durationMs = playback.durationMs,
-                trackId = playback.trackId,
-                isPlaying = playback.isPlaying,
-                accent = accent,
-                onSeek = viewModel::seekToFraction,
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                QuickAction(
-                    icon = PlayerIcons.Sparkle,
-                    description = "Related mix — hold to see the list",
-                    accent = accent,
-                    enabled = playback.isConnected && track != null,
-                    onLongClick = {
-                        viewModel.refreshRelatedMix()
-                        showRelated = true
-                    },
-                    onClick = viewModel::queueRelatedMix,
-                )
-                QuickAction(
-                    icon = PlayerIcons.Download,
-                    description = when {
-                        fromYoutubeMusic -> "Save with another app"
-                        downloading -> "Downloading"
-                        track?.isDownloaded == true -> "Remove download"
-                        else -> "Download"
-                    },
-                    highlighted = downloading || track?.isDownloaded == true,
-                    accent = accent,
-                    enabled = track != null || fromYoutubeMusic,
-                    progress = download
-                        ?.takeIf { downloading && it.isDeterminate }
-                        ?.fraction,
-                    onClick = {
-                        if (fromYoutubeMusic) {
-                            showDownloadApps = true
-                        } else {
-                            viewModel.toggleDownload()
-                        }
-                    },
-                )
-                QuickAction(
-                    icon = PlayerIcons.PlaylistAdd,
-                    description = "Add to playlist",
-                    enabled = track != null,
-                    onClick = { showAddToPlaylist = true },
-                )
-                DeviceQuickAction(
-                    device = outputDevice,
-                    onClick = ::openOutputSheet,
-                    onLongClick = ::openOutputSheet,
-                )
-                Box {
-                    QuickAction(
-                        icon = Icons.Filled.MoreVert,
-                        description = "More options",
-                        onClick = { menuOpen = true },
+            val subtitleSection: @Composable () -> Unit = {
+                // The artist · album line is the entry point to both destinations, the same way
+                // the queue opens from the control row.
+                Box(
+                    Modifier.clickable(enabled = track != null) { showLinks = true },
+                ) {
+                    TextPill(
+                        text = subtitle(playback.artist, playback.album),
+                        fontSize = 14.sp,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
                     )
-                    NowPlayingMenu(
-                        expanded = menuOpen,
-                        onDismiss = { menuOpen = false },
-                        artworkUri = playback.artworkUri,
-                        backdropBlurRadiusDp = uiSettings.backdropBlurRadiusDp,
-                        shuffleEnabled = playback.shuffleEnabled,
-                        repeatMode = playback.repeatMode,
-                        compatibility = appSettings.playback.audioCompatibilityMode,
-                        cellularCodec = appSettings.network.cellularTranscode.codec,
-                        artSize = appSettings.ui.nowPlayingArtSize,
-                        visualizerEnabled = uiSettings.visualizerEnabled,
-                        onShuffle = viewModel::toggleShuffle,
-                        onRepeat = viewModel::cycleRepeat,
-                        onCompatibility = {
-                            viewModel.setAudioCompatibility(
-                                !appSettings.playback.audioCompatibilityMode
-                            )
-                        },
-                        onCellularCodec = viewModel::setCellularCodec,
-                        onArtSize = viewModel::setArtworkSize,
-                        onVisualizer = {
-                            viewModel.setVisualizerEnabled(!uiSettings.visualizerEnabled)
-                        },
-                        onSaveBackdrop = {
-                            val needsPermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                                ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                                ) != PackageManager.PERMISSION_GRANTED
-                            if (needsPermission) {
-                                storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            } else {
-                                viewModel.saveBackdropImage()
-                            }
-                        },
-                        onOpenQueue = { showQueue = true },
-                        onOpenSettings = onOpenSettings,
-                        onLyrics = {
-                            showLyrics = true
-                            viewModel.loadLyrics()
-                        },
-                        canEditMetadata = !track?.localUri.isNullOrBlank(),
-                        onEditMetadata = {
-                            val raw = track?.localUri.orEmpty()
-                            val uri = runCatching {
-                                if (raw.startsWith("file:")) {
-                                    val path = android.net.Uri.parse(raw).path
-                                        ?: error("No file path")
-                                    FileProvider.getUriForFile(
-                                        context,
-                                        "${BuildConfig.APPLICATION_ID}.files",
-                                        File(path),
-                                    )
-                                } else {
-                                    raw.toUri()
+                }
+
+                Spacer(Modifier.height(10.dp))
+            }
+
+            val badgesSection: @Composable () -> Unit = {
+                val bluetoothLink = audioLink?.takeIf { it.fromBluetooth }
+                val youtubeTrack = track?.isYoutubeMusic == true
+                val hasBluetoothLink = outputDevice.isBluetooth && bluetoothLink != null &&
+                    (bluetoothLink.codec != null || bluetoothLink.bitrateKbps != null)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    appSettings.nowPlayingLayout.badges.forEach { item ->
+                        when (item) {
+                            "quality" -> {
+                                Box(Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        when {
+                                            track != null -> QualityLine(track, accent)
+                                            localTrack != null -> LocalQualityLine(localTrack!!)
+                                            playback.isLocalSource ->
+                                                com.dubtonic.app.ui.components.SourcePill(
+                                                    source = com.dubtonic.app.core.model
+                                                        .PlaybackSource.LOCAL,
+                                                )
+                                        }
+                                        // A YouTube Music row already names the service, so
+                                        // the link's codec is the useful second half of the
+                                        // line. Other sources keep their codec/bitrate badges
+                                        // here and the full link line below.
+                                        if (youtubeTrack && hasBluetoothLink &&
+                                            bluetoothLink != null
+                                        ) {
+                                            BluetoothLinkInline(link = bluetoothLink)
+                                        }
+                                    }
                                 }
-                            }.getOrNull()
-                            if (uri == null) {
-                                Toast.makeText(
-                                    context,
-                                    "Download this song before editing its file",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            } else {
-                                val intent = Intent(Intent.ACTION_EDIT)
-                                    .setDataAndType(uri, "audio/*")
-                                    .addFlags(
-                                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                                    )
-                                val chooser = Intent.createChooser(intent, "Edit metadata")
-                                chooser.addFlags(
-                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                            }
+                            "ring" -> SourceWaveRing(
+                                playing = playback.isPlaying,
+                                source = playback.effectiveSource,
+                                animate = !uiSettings.reducedMotion,
+                                modifier = Modifier.size(38.dp),
+                                fallbackColor = accent,
+                            )
+                            "ping" -> if (!youtubeTrack) {
+                                ConnectionPing(health = serverHealth)
+                            }
+                            "info" -> TechInfoButton(
+                                enabled = track != null || localTrack != null,
+                            ) {
+                                showTechInfo = true
+                            }
+                            "share" -> if (youtubeTrack && track != null) {
+                                YoutubeShareButton(enabled = true) {
+                                    shareYoutubeTrack(context, track)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!youtubeTrack && hasBluetoothLink && bluetoothLink != null) {
+                    Spacer(Modifier.height(4.dp))
+                    // Icons instead of "BT" and the codec name, sized to stay on the text line.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        val linkText = Color.White.copy(alpha = 0.55f)
+                        val tiny = MaterialTheme.typography.labelSmall
+                        val streamRate = track?.sampleRateHz ?: localTrack?.sampleRateHz
+                        if (streamRate != null) {
+                            Text(
+                                text = "SOURCE %.1f kHz".format(streamRate / 1000.0),
+                                color = linkText,
+                                style = tiny,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                            )
+                            Text("·", color = linkText, style = tiny)
+                        }
+                        BluetoothMark(size = 15.dp)
+                        bluetoothLink.codec?.let { codec ->
+                            CodecMark(codec = codec, tint = linkText, height = 14.dp)
+                        }
+                        bluetoothLink.sampleRateHz?.let {
+                            Text("·", color = linkText, style = tiny)
+                            Text(
+                                text = "%.1f kHz".format(it / 1000.0),
+                                color = linkText,
+                                style = tiny,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                            )
+                        }
+                        bluetoothLink.bitrateKbps?.let {
+                            Text("·", color = linkText, style = tiny)
+                            Text(
+                                text = (if (bluetoothLink.estimated) "~" else "") + "$it kbps",
+                                color = linkText,
+                                style = tiny,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+            }
+
+            val scrubberSection: @Composable () -> Unit = {
+                PlaybackProgress(
+                    positionMs = viewModel.positionMs,
+                    durationMs = playback.durationMs,
+                    trackId = playback.trackId,
+                    isPlaying = playback.isPlaying,
+                    accent = accent,
+                    style = if (useDefaultIcons) {
+                        "WAVEFORM"
+                    } else {
+                        appSettings.nowPlayingLayout.seekStyle
+                    },
+                    onSeek = viewModel::seekToFraction,
+                )
+
+                Spacer(Modifier.height(14.dp))
+            }
+
+            val actionIds = setOf(
+                "ffmpeg", "download", "playlist", "device", "more",
+                "mix", "lyrics", "favorite",
+            )
+            fun favoriteIcon(favorite: Boolean): ImageVector = when {
+                !useDefaultIcons &&
+                    appSettings.nowPlayingLayout.favoriteStyle == "THUMBS_UP" ->
+                    PlayerIcons.ThumbUp
+                favorite -> Icons.Filled.Favorite
+                else -> Icons.Filled.FavoriteBorder
+            }
+            val renderAction: @Composable (String) -> Unit = { item ->
+                when (item) {
+    "ffmpeg" -> {
+                        FfmpegQuickAction(
+                            description = "FFmpeg settings — hold for related mix",
+                            onLongClick = {
+                                viewModel.refreshRelatedMix()
+                                showRelated = true
+                            },
+                            onClick = { showFfmpeg = true },
+                        )
+                                }
+    "download" -> {
+                        if (useDefaultIcons) {
+                            QuickAction(
+                                icon = PlayerIcons.Download,
+                                description = when {
+                                    fromYoutubeMusic -> "Save with another app"
+                                    downloading -> "Downloading"
+                                    track?.isDownloaded == true -> "Download options"
+                                    else -> "Download or cache"
+                                },
+                                highlighted = downloading || track?.isDownloaded == true,
+                                accent = accent,
+                                enabled = track != null || fromYoutubeMusic,
+                                progress = download
+                                    ?.takeIf { downloading && it.isDeterminate }
+                                    ?.fraction,
+                                onClick = { showDownloadApps = true },
+                            )
+                        } else {
+                            DownloadStyleAction(
+                                style = appSettings.nowPlayingLayout.downloadIconStyle,
+                                description = when {
+                                    fromYoutubeMusic -> "Save with another app"
+                                    downloading -> "Downloading"
+                                    track?.isDownloaded == true -> "Download options"
+                                    else -> "Download or cache"
+                                },
+                                highlighted = downloading || track?.isDownloaded == true,
+                                accent = accent,
+                                enabled = track != null || fromYoutubeMusic,
+                                progress = download
+                                    ?.takeIf { downloading && it.isDeterminate }
+                                    ?.fraction,
+                                onClick = { showDownloadApps = true },
+                            )
+                        }
+                                }
+    "playlist" -> {
+                        if (useDefaultIcons) {
+                            QuickAction(
+                                icon = PlayerIcons.PlaylistAdd,
+                                description = "Add to playlist",
+                                enabled = track != null,
+                                onClick = { showAddToPlaylist = true },
+                            )
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .graphicsLayer { alpha = if (track != null) 1f else 0.35f }
+                                    .semantics { contentDescription = "Add to playlist" }
+                                    .clickable(enabled = track != null) {
+                                        showAddToPlaylist = true
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PlaylistStyleIcon(
+                                    style = appSettings.nowPlayingLayout.playlistIconStyle,
+                                    size = 46.dp,
                                 )
-                                runCatching { context.startActivity(chooser) }
-                                    .onFailure {
+                            }
+                        }
+                                }
+    "device" -> {
+                        DeviceQuickAction(
+                            device = outputDevice,
+                            onClick = ::openOutputSheet,
+                            onLongClick = ::openOutputSheet,
+                        )
+                                }
+    "more" -> {
+                        Box {
+                            if (useDefaultIcons) {
+                                QuickAction(
+                                    icon = Icons.Filled.MoreVert,
+                                    description = "More options",
+                                    onClick = { menuOpen = true },
+                                )
+                            } else {
+                                Box(
+                                    Modifier
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .semantics { contentDescription = "More options" }
+                                        .clickable { menuOpen = true },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MoreStyleIcon(
+                                        style = appSettings.nowPlayingLayout.moreIconStyle,
+                                        size = 46.dp,
+                                    )
+                                }
+                            }
+                            NowPlayingMenu(
+                                expanded = menuOpen,
+                                onDismiss = { menuOpen = false },
+                                artworkUri = playback.artworkUri,
+                                backdropBlurRadiusDp = uiSettings.backdropBlurRadiusDp,
+                                shuffleEnabled = playback.shuffleEnabled,
+                                repeatMode = playback.repeatMode,
+                                compatibility = appSettings.playback.audioCompatibilityMode,
+                                cellularCodec = appSettings.network.cellularTranscode.codec,
+                                artSize = appSettings.ui.nowPlayingArtSize,
+                                visualizerEnabled = uiSettings.visualizerEnabled,
+                                onShuffle = viewModel::toggleShuffle,
+                                onRepeat = viewModel::cycleRepeat,
+                                onCompatibility = {
+                                    viewModel.setAudioCompatibility(
+                                        !appSettings.playback.audioCompatibilityMode
+                                    )
+                                },
+                                onCellularCodec = viewModel::setCellularCodec,
+                                onArtSize = viewModel::setArtworkSize,
+                                onVisualizer = {
+                                    viewModel.setVisualizerEnabled(!uiSettings.visualizerEnabled)
+                                },
+                                onSaveBackdrop = {
+                                    val needsPermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                    if (needsPermission) {
+                                        storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                                    } else {
+                                        viewModel.saveBackdropImage()
+                                    }
+                                },
+                                onOpenQueue = { showQueue = true },
+                                onOpenSettings = onOpenSettings,
+                                onLyrics = {
+                                    showLyrics = true
+                                    viewModel.loadLyrics()
+                                },
+                                onEditLayout = {
+                                    menuOpen = false
+                                    editingLayout = true
+                                },
+                                canEditMetadata = !track?.localUri.isNullOrBlank(),
+                                onEditMetadata = {
+                                    val raw = track?.localUri.orEmpty()
+                                    val uri = runCatching {
+                                        if (raw.startsWith("file:")) {
+                                            val path = android.net.Uri.parse(raw).path
+                                                ?: error("No file path")
+                                            FileProvider.getUriForFile(
+                                                context,
+                                                "${BuildConfig.APPLICATION_ID}.files",
+                                                File(path),
+                                            )
+                                        } else {
+                                            raw.toUri()
+                                        }
+                                    }.getOrNull()
+                                    if (uri == null) {
                                         Toast.makeText(
                                             context,
-                                            "No metadata editor found",
+                                            "Download this song before editing its file",
                                             Toast.LENGTH_SHORT,
                                         ).show()
+                                    } else {
+                                        val intent = Intent(Intent.ACTION_EDIT)
+                                            .setDataAndType(uri, "audio/*")
+                                            .addFlags(
+                                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                                            )
+                                        val chooser = Intent.createChooser(intent, "Edit metadata")
+                                        chooser.addFlags(
+                                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                                        )
+                                        runCatching { context.startActivity(chooser) }
+                                            .onFailure {
+                                                Toast.makeText(
+                                                    context,
+                                                    "No metadata editor found",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
                                     }
+                                },
+                            )
+                        }
+                                }
+                    "mix" -> {
+                        QuickAction(
+                            icon = PlayerIcons.Sparkle,
+                            description = "Start a mix",
+                            enabled = track != null,
+                            onLongClick = {
+                                viewModel.refreshRelatedMix()
+                                showRelated = true
+                            },
+                            onClick = viewModel::queueRelatedMix,
+                        )
+                    }
+                    "lyrics" -> {
+                        if (useDefaultIcons) {
+                            QuickAction(
+                                icon = PlayerIcons.Lyrics,
+                                description = "Lyrics",
+                                enabled = track != null,
+                                onClick = {
+                                    showLyrics = true
+                                    viewModel.loadLyrics()
+                                },
+                            )
+                        } else {
+                            Box(
+                                Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .semantics { contentDescription = "Lyrics" }
+                                    .clickable(enabled = track != null) {
+                                        showLyrics = true
+                                        viewModel.loadLyrics()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LyricsStyleIcon(
+                                    style = appSettings.nowPlayingLayout.lyricsIconStyle,
+                                    size = 46.dp,
+                                )
                             }
-                        },
-                    )
+                        }
+                    }
+                    "favorite" -> {
+                        val favorite = track?.isFavorite == true
+                        QuickAction(
+                            icon = favoriteIcon(favorite),
+                            description = if (favorite) "Remove from favorites" else "Add to favorites",
+                            highlighted = favorite,
+                            accent = accent,
+                            enabled = track != null,
+                            onClick = viewModel::toggleFavorite,
+                        )
+                    }
                 }
             }
-
-            // Comfortable separation between the action row and the transport row: both are
-            // full touch targets, so they must not read as one dense cluster.
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                IconButton(
-                    onClick = { showQueue = true },
-                    enabled = playback.isConnected,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        PlayerIcons.Queue, "Up next",
-                        tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(24.dp),
-                    )
-                }
-                IconButton(
-                    onClick = viewModel::previous,
-                    enabled = playback.isConnected,
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(
-                        PlayerIcons.SkipPrevious, stringResource(R.string.cd_skip_previous),
-                        tint = Color.White, modifier = Modifier.size(34.dp),
-                    )
-                }
-                val lightButtons = !LocalChrome.current.dark
-                val playFill = when {
-                    lightButtons && playback.isConnected ->
-                        Color.White.copy(alpha = if (playback.isPlaying) 0.92f else 0.80f)
-                    lightButtons -> Color.White.copy(alpha = 0.45f)
-                    playback.isConnected ->
-                        Color.White.copy(alpha = if (playback.isPlaying) 0.18f else 0.10f)
-                    else -> Color.White.copy(alpha = 0.05f)
-                }
-                Box(
-                    Modifier.size(72.dp).clip(CircleShape)
-                        .background(playFill)
+            val renderTransport: @Composable (String) -> Unit = { item ->
+                when (item) {
+    "queue" -> {
+                        IconButton(
+                            onClick = { showQueue = true },
+                            enabled = playback.isConnected,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                PlayerIcons.Queue, "Up next",
+                                tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(24.dp),
+                            )
+                        }
+                                }
+    "prev" -> {
+                        IconButton(
+                            onClick = viewModel::previous,
+                            enabled = playback.isConnected,
+                            modifier = Modifier.size(56.dp),
+                        ) {
+                            Icon(
+                                PlayerIcons.SkipPrevious, stringResource(R.string.cd_skip_previous),
+                                tint = Color.White, modifier = Modifier.size(34.dp),
+                            )
+                        }
+                                }
+    "play" -> {
+                        val lightButtons = !LocalChrome.current.dark
+                        val playFill = when {
+                            lightButtons && playback.isConnected ->
+                                Color.White.copy(alpha = if (playback.isPlaying) 0.92f else 0.80f)
+                            lightButtons -> Color.White.copy(alpha = 0.45f)
+                            playback.isConnected ->
+                                Color.White.copy(alpha = if (playback.isPlaying) 0.18f else 0.10f)
+                            else -> Color.White.copy(alpha = 0.05f)
+                        }
+                        Box(
+                            Modifier.size(72.dp).clip(CircleShape)
+                                .background(playFill)
                         
-                        .clickable(enabled = playback.isConnected, onClick = viewModel::playPause),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (playback.isPlaying) PlayerIcons.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(
-                            if (playback.isPlaying) R.string.cd_pause else R.string.cd_play,
-                        ),
-                        tint = when {
-                            lightButtons && playback.isConnected -> Color.Black
-                            lightButtons -> Color.Black.copy(alpha = 0.35f)
-                            playback.isConnected -> Color.White
-                            else -> Color.White.copy(alpha = 0.35f)
-                        },
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-                IconButton(
-                    onClick = viewModel::next,
-                    enabled = playback.isConnected,
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Icon(
-                        PlayerIcons.SkipNext, stringResource(R.string.cd_skip_next),
-                        tint = Color.White, modifier = Modifier.size(34.dp),
-                    )
-                }
-                IconButton(
-                    onClick = viewModel::toggleFavorite,
-                    enabled = track != null,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    val favorite = track?.isFavorite == true
-                    Icon(
-                        imageVector = if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = stringResource(
-                            if (favorite) R.string.cd_unfavorite else R.string.cd_favorite,
-                        ),
-                        tint = when {
-                            track == null -> Color.White.copy(alpha = 0.30f)
-                            favorite -> accent
-                            else -> Color.White.copy(alpha = 0.85f)
-                        },
-                        modifier = Modifier.size(24.dp),
-                    )
+                                .clickable(enabled = playback.isConnected, onClick = viewModel::playPause),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (playback.isPlaying) PlayerIcons.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(
+                                    if (playback.isPlaying) R.string.cd_pause else R.string.cd_play,
+                                ),
+                                tint = when {
+                                    lightButtons && playback.isConnected -> Color.Black
+                                    lightButtons -> Color.Black.copy(alpha = 0.35f)
+                                    playback.isConnected -> Color.White
+                                    else -> Color.White.copy(alpha = 0.35f)
+                                },
+                                modifier = Modifier.size(40.dp),
+                            )
+                        }
+                                }
+    "next" -> {
+                        IconButton(
+                            onClick = viewModel::next,
+                            enabled = playback.isConnected,
+                            modifier = Modifier.size(56.dp),
+                        ) {
+                            Icon(
+                                PlayerIcons.SkipNext, stringResource(R.string.cd_skip_next),
+                                tint = Color.White, modifier = Modifier.size(34.dp),
+                            )
+                        }
+                                }
+    "heart" -> {
+                        IconButton(
+                            onClick = viewModel::toggleFavorite,
+                            enabled = track != null,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            val favorite = track?.isFavorite == true
+                            Icon(
+                                imageVector = favoriteIcon(favorite),
+                                contentDescription = stringResource(
+                                    if (favorite) R.string.cd_unfavorite else R.string.cd_favorite,
+                                ),
+                                tint = when {
+                                    track == null -> Color.White.copy(alpha = 0.30f)
+                                    favorite -> accent
+                                    else -> Color.White.copy(alpha = 0.85f)
+                                },
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                                }
                 }
             }
+            val actionsSection: @Composable () -> Unit = {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    appSettings.nowPlayingLayout.actions.forEach { item ->
+                        if (item in actionIds) {
+                            renderAction(item)
+                        } else {
+                            renderTransport(item)
+                        }
+                    }
+                }
+                // Comfortable separation between the action row and the transport row.
+                Spacer(Modifier.height(12.dp))
+            }
 
-            Spacer(Modifier.height(14.dp))
+            val transportSection: @Composable () -> Unit = {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    appSettings.nowPlayingLayout.transport.forEach { item ->
+                        if (item in actionIds) {
+                            renderAction(item)
+                        } else {
+                            renderTransport(item)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
 
-            BeatVisualizer(
-                levelFlow = viewModel.levels,
-                palette = colors,
-                active = playback.isPlaying,
-                enabled = uiSettings.visualizerEnabled,
-                onEnable = { viewModel.setVisualizerEnabled(true) },
+            val visualizerSection: @Composable () -> Unit = {
+                BeatVisualizer(
+                    levelFlow = viewModel.levels,
+                    palette = colors,
+                    active = playback.isPlaying,
+                    enabled = uiSettings.visualizerEnabled,
+                    onEnable = { viewModel.setVisualizerEnabled(true) },
+                )
+                    Spacer(Modifier.height(4.dp))
+            }
+
+            val sectionContent: Map<String, @Composable () -> Unit> = mapOf(
+                "title" to titleSection,
+                "subtitle" to subtitleSection,
+                "badges" to badgesSection,
+                "scrubber" to scrubberSection,
+                "actions" to actionsSection,
+                "transport" to transportSection,
+                "visualizer" to visualizerSection,
             )
-                Spacer(Modifier.height(4.dp))
+            appSettings.nowPlayingLayout.sections.forEach { section ->
+                sectionContent[section]?.invoke()
+            }
+
             }
         }
 
@@ -877,6 +1176,28 @@ fun NowPlayingScreen(
                 )
             }
         }
+        }
+
+        AnimatedVisibility(
+            visible = editingLayout,
+            modifier = Modifier.fillMaxSize(),
+            enter = androidx.compose.animation.fadeIn(
+                androidx.compose.animation.core.tween(180),
+            ) + androidx.compose.animation.slideInVertically(
+                animationSpec = androidx.compose.animation.core.tween(240),
+            ) { height -> height / 10 },
+            exit = androidx.compose.animation.fadeOut(
+                androidx.compose.animation.core.tween(160),
+            ),
+        ) {
+            NowPlayingLayoutEditor(
+                layout = appSettings.nowPlayingLayout,
+                artSize = appSettings.ui.nowPlayingArtSize,
+                onLayoutChange = viewModel::setNowPlayingLayout,
+                onArtSize = viewModel::setArtworkSize,
+                onReset = viewModel::resetNowPlayingLayout,
+                onClose = { editingLayout = false },
+            )
         }
 
         val toast = saveMessage ?: relatedNotice
@@ -924,10 +1245,7 @@ fun NowPlayingScreen(
                 artist = track?.artist ?: playback.artist,
                 ui = lyricsUi,
                 positionMs = viewModel.positionMs,
-                onDismiss = {
-                    showLyrics = false
-                    viewModel.clearLyrics()
-                },
+                onDismiss = { showLyrics = false },
             )
         }
         if (showAddToPlaylist) {
@@ -937,6 +1255,31 @@ fun NowPlayingScreen(
                     onDismiss = { showAddToPlaylist = false },
                 )
             }
+        }
+
+        if (showFfmpeg) {
+            FfmpegSheet(
+                settings = appSettings.downloads,
+                song = FfmpegSongFacts(
+                    title = track?.title ?: localTrack?.title ?: playback.title,
+                    codec = track?.format ?: localTrack?.codec,
+                    bitDepth = track?.bitsPerSample ?: localTrack?.bitsPerSample,
+                    sampleRateHz = track?.sampleRateHz ?: localTrack?.sampleRateHz,
+                    bitrateKbps = track?.bitrateKbps ?: localTrack?.bitrateKbps,
+                    channels = track?.channels,
+                ),
+                available = viewModel.ffmpegAvailable,
+                version = ffmpegVersion,
+                update = ffmpegUpdate,
+                onDismiss = { showFfmpeg = false },
+                onConvert = viewModel::setDownloadConversion,
+                onCodec = viewModel::setDownloadCodec,
+                onBitrate = viewModel::setDownloadBitrate,
+                onSampleRate = viewModel::setDownloadSampleRate,
+                onChannels = viewModel::setDownloadChannels,
+                onBitDepth = viewModel::setDownloadBitDepth,
+                onCheckUpdate = viewModel::checkFfmpegUpdate,
+            )
         }
 
         if (showRelated) {
@@ -1033,16 +1376,54 @@ fun NowPlayingScreen(
         }
 
         if (showDownloadApps) {
+            val downloaded = track?.isDownloaded == true
             DownloadAppsPopup(
                 apps = downloadApps,
-                title = playback.title,
-                artist = playback.artist,
+                title = track?.title ?: playback.title,
+                artist = track?.artist ?: playback.artist,
                 videoId = youtubeVideoId,
                 onEditApps = {
                     showDownloadApps = false
-                    onOpenSettings()
+                    showDownloadAppsEditor = true
                 },
                 onDismiss = { showDownloadApps = false },
+                cacheLabel = if (downloaded) {
+                    stringResource(R.string.download_cache_remove)
+                } else {
+                    stringResource(R.string.download_cache_title)
+                },
+                cacheCaption = if (downloading) {
+                    stringResource(R.string.download_cache_busy)
+                } else {
+                    stringResource(R.string.download_cache_caption)
+                },
+                cacheHighlighted = downloaded || downloading,
+                cacheBadge = if (downloaded) {
+                    stringResource(R.string.download_cache_cached)
+                } else {
+                    null
+                },
+                cacheIconStyle = appSettings.nowPlayingLayout.downloadIconStyle,
+                onCache = if (
+                    !fromYoutubeMusic &&
+                    track != null &&
+                    (AudioSourceType.SUBSONIC in track.audioSources || !track.isLocal)
+                ) {
+                    { viewModel.toggleDownload() }
+                } else {
+                    null
+                },
+            )
+        }
+
+        if (showDownloadAppsEditor) {
+            DownloadAppsDialog(
+                selected = appSettings.youtube.downloadApps,
+                onDismiss = { showDownloadAppsEditor = false },
+                onConfirm = { packages ->
+                    showDownloadAppsEditor = false
+                    viewModel.setDownloadApps(packages)
+                },
             )
         }
     }
@@ -1053,23 +1434,83 @@ fun NowPlayingScreen(
  * twice-a-second tick repaints this row without recomposing the Now Playing chrome.
  */
 @Composable
+private fun DownloadStyleAction(
+    style: String,
+    description: String,
+    highlighted: Boolean,
+    accent: Color,
+    enabled: Boolean,
+    progress: Float?,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
+            .then(
+                if (highlighted) {
+                    Modifier.border(2.dp, accent, CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .semantics { contentDescription = description }
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        DownloadStyleIcon(style = style, size = 46.dp)
+        if (progress != null) {
+            Canvas(Modifier.matchParentSize()) {
+                val stroke = 2.5.dp.toPx()
+                val inset = stroke / 2f
+                drawArc(
+                    color = Color.White,
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress.coerceIn(0f, 1f),
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - stroke, size.height - stroke),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PlaybackProgress(
     positionMs: StateFlow<Long>,
     durationMs: Long,
     trackId: String,
     isPlaying: Boolean,
     accent: Color,
+    style: String,
     onSeek: (Float) -> Unit,
 ) {
     val position by positionMs.collectAsStateWithLifecycle()
-    WaveformScrubber(
-        trackId = trackId,
-        positionMs = position,
-        durationMs = durationMs,
-        isPlaying = isPlaying,
-        accent = accent,
-        onSeek = onSeek,
-    )
+    when (style) {
+        "LINE" -> LineScrubber(
+            positionMs = position,
+            durationMs = durationMs,
+            accent = accent,
+            onSeek = onSeek,
+        )
+        "BARS" -> BarsScrubber(
+            positionMs = position,
+            durationMs = durationMs,
+            accent = accent,
+            onSeek = onSeek,
+        )
+        else -> WaveformScrubber(
+            trackId = trackId,
+            positionMs = position,
+            durationMs = durationMs,
+            isPlaying = isPlaying,
+            accent = accent,
+            onSeek = onSeek,
+        )
+    }
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1086,6 +1527,117 @@ private fun PlaybackProgress(
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
         )
+    }
+}
+
+/** A clean single-line seekbar, with a draggable thumb. */
+@Composable
+private fun LineScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    accent: Color,
+    onSeek: (Float) -> Unit,
+) {
+    val fraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    var widthPx by remember { mutableIntStateOf(1) }
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    onSeek((offset.x / widthPx).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSeek((change.position.x / widthPx).coerceIn(0f, 1f))
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f)),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth(fraction)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(accent),
+        )
+        val thumbX = with(density) {
+            (widthPx * fraction).toDp()
+        } - 6.dp
+        val maxThumbX = (with(density) { widthPx.toDp() } - 12.dp).coerceAtLeast(0.dp)
+        Box(
+            Modifier
+                .offset(x = thumbX.coerceIn(0.dp, maxThumbX))
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(accent),
+        )
+    }
+}
+
+/** A bar-based seekbar: each bar is a piece of the track, filled up to the playhead. */
+@Composable
+private fun BarsScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    accent: Color,
+    onSeek: (Float) -> Unit,
+) {
+    val fraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    var widthPx by remember { mutableIntStateOf(1) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    onSeek((offset.x / widthPx).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSeek((change.position.x / widthPx).coerceIn(0f, 1f))
+                }
+            },
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        repeat(36) { index ->
+            val barFraction = (index + 1) / 36f
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height((6 + (index * 7) % 18).dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (barFraction <= fraction) {
+                            accent
+                        } else {
+                            Color.White.copy(alpha = 0.20f)
+                        },
+                    ),
+            )
+        }
     }
 }
 

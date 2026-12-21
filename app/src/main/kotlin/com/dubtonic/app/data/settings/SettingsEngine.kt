@@ -5,6 +5,7 @@ import com.dubtonic.app.domain.settings.AudioCodec
 import com.dubtonic.app.domain.settings.BufferProfile
 import com.dubtonic.app.domain.settings.CacheSettings
 import com.dubtonic.app.domain.settings.DefaultEqualizerBands
+import com.dubtonic.app.domain.settings.DownloadAudioSettings
 import com.dubtonic.app.domain.settings.EqualizerBand
 import com.dubtonic.app.domain.settings.HomeShelfMode
 import com.dubtonic.app.domain.settings.HomeShelfOrder
@@ -99,6 +100,8 @@ object SettingsEngine {
         library = settings.library.normalized(),
         cache = settings.cache.normalized(),
         network = settings.network.normalized(),
+        downloads = settings.downloads.normalized(),
+        nowPlayingLayout = settings.nowPlayingLayout.normalized(),
         youtube = settings.youtube.copy(
             downloadApps = settings.youtube.downloadApps
                 .filter { it.isNotBlank() }
@@ -256,6 +259,14 @@ object SettingsEngine {
         enabled = enabled && codec != AudioCodec.ORIGINAL,
         // FLAC and Original take no cap; lossy codecs get their own sane band.
         maxBitrateKbps = codec.coerceBitrate(maxBitrateKbps),
+    )
+
+    private fun DownloadAudioSettings.normalized(): DownloadAudioSettings = copy(
+        convert = convert && codec != AudioCodec.ORIGINAL,
+        bitrateKbps = codec.coerceBitrate(bitrateKbps),
+        sampleRateHz = DownloadAudioSettings.coerceSampleRate(codec, sampleRateHz),
+        channels = channels.coerceIn(0, 2),
+        bitDepth = DownloadAudioSettings.coerceBitDepth(codec, bitDepth),
     )
 
     private fun Float.finite(fallback: Float): Float = if (isFinite()) this else fallback

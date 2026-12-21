@@ -76,4 +76,5 @@ private fun AudioCodec.parameterValue(): String = when (this) {
     AudioCodec.AAC -> "aac"
     AudioCodec.OPUS -> "opus"
     AudioCodec.FLAC -> "flac"
+    AudioCodec.WAV -> "wav"
 }

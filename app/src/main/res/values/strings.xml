@@ -182,8 +182,8 @@
     <string name="settings_youtube_open">Open player</string>
     <string name="settings_youtube_clear">Clear session</string>
     <string name="download_apps_title">Download apps</string>
-    <string name="download_apps_caption">These appear when you tap Download on a YouTube Music song.</string>
-    <string name="download_apps_empty">Choose the apps that should appear here in Settings → YouTube Music.</string>
+    <string name="download_apps_caption">These appear when you tap Download on a song. Server songs also offer caching in DubTonic\'s offline folder.</string>
+    <string name="download_apps_empty">Choose the apps that should appear here. Server songs also offer the offline cache.</string>
     <string name="download_apps_choose">Choose apps</string>
     <string name="download_apps_selected">%1$d selected</string>
     <string name="download_apps_none">No download apps yet</string>
@@ -195,6 +195,11 @@
     <string name="download_apps_done">Done</string>
     <string name="download_apps_this_song">This song</string>
     <string name="download_apps_close">Close</string>
+    <string name="download_cache_title">Cache in folder</string>
+    <string name="download_cache_remove">Remove download</string>
+    <string name="download_cache_caption">Stored on this phone for offline playback</string>
+    <string name="download_cache_busy">Saving to the offline folder…</string>
+    <string name="download_cache_cached">CACHED</string>
     <string name="settings_youtube_note">Cookies stay encrypted on this phone and are only sent to Google. DubTonic never sees your password. Streaming needs a network connection. To save a song, pick a download app above and use the download button on Now Playing.</string>
     <string name="top_overall_songs">Top 10 songs</string>
     <string name="youtube_explore">Explore</string>

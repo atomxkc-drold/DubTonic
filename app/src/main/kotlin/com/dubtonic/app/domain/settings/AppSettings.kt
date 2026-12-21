@@ -19,6 +19,10 @@ data class AppSettings(
     val artwork: ArtworkSettings = ArtworkSettings(),
     val youtube: YoutubeSettings = YoutubeSettings(),
     val streamLinks: StreamLinkSettings = StreamLinkSettings(),
+    /** FFmpeg conversion applied to new offline downloads. */
+    val downloads: DownloadAudioSettings = DownloadAudioSettings(),
+    /** Order of the movable Now Playing sections, pills and circles. */
+    val nowPlayingLayout: NowPlayingLayout = NowPlayingLayout(),
     /** SAF tree URIs the user picked for on-device playback, newest last. */
     val localFolders: List<String> = emptyList(),
 ) {
@@ -172,12 +176,14 @@ object SettingsSectionKeys {
     const val PLAYBACK = "playback"
     const val AUDIO = "audio"
     const val LIBRARY = "library"
+    const val DOWNLOADS = "downloads"
     const val NETWORK = "network"
     const val YOUTUBE = "youtube"
     const val STREAM_LINKS = "stream_links"
 
     val All: List<String> = listOf(
-        SERVER, LOCAL, APPEARANCE, PLAYBACK, AUDIO, LIBRARY, NETWORK, YOUTUBE, STREAM_LINKS,
+        SERVER, LOCAL, APPEARANCE, PLAYBACK, AUDIO, LIBRARY, DOWNLOADS, NETWORK, YOUTUBE,
+        STREAM_LINKS,
     )
 }
 
@@ -437,25 +443,26 @@ enum class AudioCodec {
     MP3,
     AAC,
     OPUS,
-    FLAC;
+    FLAC,
+    WAV;
 
-    /** Original and FLAC are bit-exact; the bitrate slider is meaningless for both. */
-    val isLossless: Boolean get() = this == ORIGINAL || this == FLAC
+    /** Original, FLAC and WAV are bit-exact; the bitrate slider is meaningless for them. */
+    val isLossless: Boolean get() = this == ORIGINAL || this == FLAC || this == WAV
 
     val minBitrateKbps: Int get() = when (this) {
-        ORIGINAL, FLAC -> 0
+        ORIGINAL, FLAC, WAV -> 0
         OPUS -> 32
         MP3, AAC -> 64
     }
 
     val maxBitrateKbps: Int get() = when (this) {
-        ORIGINAL, FLAC -> 0
+        ORIGINAL, FLAC, WAV -> 0
         OPUS -> 192
         MP3, AAC -> 320
     }
 
     val defaultBitrateKbps: Int get() = when (this) {
-        ORIGINAL, FLAC -> 0
+        ORIGINAL, FLAC, WAV -> 0
         OPUS -> 128
         MP3 -> 192
         AAC -> 160
@@ -474,6 +481,266 @@ data class TranscodeProfile(
     val codec: AudioCodec = AudioCodec.ORIGINAL,
     val maxBitrateKbps: Int = 0,
 )
+
+/**
+ * Local FFmpeg conversion for tracks saved for offline playback. This is deliberately
+ * separate from [NetworkSettings.transcodeFor]: the server transcodes streams, while these
+ * values drive the ffmpeg binary bundled in the app, so they can also control the sample
+ * rate (a field the Subsonic API does not expose).
+ */
+@Serializable
+data class DownloadAudioSettings(
+    val convert: Boolean = false,
+    val codec: AudioCodec = AudioCodec.AAC,
+    val bitrateKbps: Int = 192,
+    /** 0 keeps the source rate; any other value is the requested output rate. */
+    val sampleRateHz: Int = 0,
+    /** 0 keeps the source layout, 1 forces mono, 2 forces stereo. */
+    val channels: Int = 0,
+    /** 0 keeps the source depth; 16/24/32 force a depth where the codec supports it. */
+    val bitDepth: Int = 0,
+) {
+    fun withConvert(enabled: Boolean): DownloadAudioSettings = copy(convert = enabled)
+
+    /** Switching codecs keeps a safe bitrate and drops unsupported rates/depths. */
+    fun withCodec(codec: AudioCodec): DownloadAudioSettings {
+        val bitrate = if (codec.isLossless) {
+            0
+        } else {
+            codec.coerceBitrate(
+                bitrateKbps.takeIf { it > 0 } ?: codec.defaultBitrateKbps,
+            )
+        }
+        return copy(
+            codec = codec,
+            bitrateKbps = bitrate,
+            sampleRateHz = coerceSampleRate(codec, sampleRateHz),
+            bitDepth = coerceBitDepth(codec, bitDepth),
+        )
+    }
+
+    fun withBitrate(kbps: Int): DownloadAudioSettings =
+        copy(bitrateKbps = codec.coerceBitrate(kbps))
+
+    fun withSampleRate(hz: Int): DownloadAudioSettings =
+        copy(sampleRateHz = coerceSampleRate(codec, hz))
+
+    fun withChannels(channels: Int): DownloadAudioSettings =
+        copy(channels = channels.coerceIn(0, 2))
+
+    fun withBitDepth(depth: Int): DownloadAudioSettings =
+        copy(bitDepth = coerceBitDepth(codec, depth))
+
+    /** Depth to write for this codec, or null when the source/reference encoder decides. */
+    fun targetBitDepth(sourceBitDepth: Int?): Int? {
+        val supported = supportedBitDepths(codec)
+        if (supported.isEmpty()) return null
+        if (bitDepth > 0) return coerceBitDepth(codec, bitDepth)
+        if (sourceBitDepth == null) {
+            // WAV always writes a concrete PCM depth; FLAC can follow the input itself.
+            return if (codec == AudioCodec.WAV) 16 else null
+        }
+        return coerceBitDepth(codec, sourceBitDepth)
+    }
+
+    companion object {
+        /** Every rate the app offers, before a codec filters it down to what it can encode. */
+        val CommonSampleRates: List<Int> =
+            listOf(16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000, 176_400, 192_000)
+
+        /**
+         * Encoders reject rates they cannot represent: Opus is fixed to 48 kHz (and accepts
+         * only 8/12/16/24/48), LAME stops at 48 kHz, the native AAC encoder at 96 kHz.
+         * FLAC is unrestricted within our band.
+         */
+        fun supportedSampleRates(codec: AudioCodec): List<Int> = when (codec) {
+            AudioCodec.OPUS -> listOf(8_000, 12_000, 16_000, 24_000, 48_000)
+            AudioCodec.MP3 -> listOf(
+                8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+            )
+            AudioCodec.AAC -> listOf(
+                8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+                64_000, 88_200, 96_000,
+            )
+            AudioCodec.FLAC, AudioCodec.WAV, AudioCodec.ORIGINAL -> CommonSampleRates
+        }
+
+        /** Chips shown in Settings; 8/12 kHz remain reachable through Custom. */
+        fun sampleRateChips(codec: AudioCodec): List<Int> =
+            supportedSampleRates(codec).filter { it >= 16_000 }
+
+        /** Keeps a stored or newly picked rate inside the codec's real capabilities. */
+        fun coerceSampleRate(codec: AudioCodec, hz: Int): Int {
+            if (hz <= 0) return 0
+            val valid = supportedSampleRates(codec)
+            if (hz in valid) return hz
+            return valid.minByOrNull { kotlin.math.abs(it - hz) } ?: 48_000
+        }
+
+        /**
+         * Depths a codec can actually write. Lossy codecs have no user-visible depth; FLAC
+         * tops out at 24-bit in FFmpeg; WAV adds a true 32-bit PCM path.
+         */
+        fun supportedBitDepths(codec: AudioCodec): List<Int> = when (codec) {
+            AudioCodec.WAV -> listOf(16, 24, 32)
+            AudioCodec.FLAC -> listOf(16, 24)
+            AudioCodec.ORIGINAL, AudioCodec.MP3, AudioCodec.AAC, AudioCodec.OPUS -> emptyList()
+        }
+
+        fun coerceBitDepth(codec: AudioCodec, depth: Int): Int {
+            if (depth <= 0) return 0
+            val valid = supportedBitDepths(codec)
+            if (valid.isEmpty()) return 0
+            if (depth in valid) return depth
+            return valid.minByOrNull { kotlin.math.abs(it - depth) } ?: 0
+        }
+
+        fun bitDepthLabel(depth: Int): String =
+            if (depth <= 0) "Source" else "$depth-bit"
+
+        fun sampleRateLabel(hz: Int): String {
+            if (hz == 0) return "Source"
+            val whole = hz / 1_000
+            val fraction = hz % 1_000
+            if (fraction == 0) return "$whole kHz"
+            val decimals = fraction.toString().padStart(3, '0').trimEnd('0')
+            return "$whole.$decimals kHz"
+        }
+    }
+}
+
+@Serializable
+data class NowPlayingLayout(
+    /** Vertical section order. Album art sits above these and keeps its own size setting. */
+    val sections: List<String> = DefaultSections,
+    /** Order inside the title row: the title pill and the lyrics circle. */
+    val title: List<String> = DefaultTitle,
+    /** Order inside the badges/status row. */
+    val badges: List<String> = DefaultBadges,
+    /** Order inside the quick-action row. At most five are shown at once. */
+    val actions: List<String> = DefaultActions,
+    /** Order inside the transport row. */
+    val transport: List<String> = DefaultTransport,
+    /** WAVEFORM, LINE or BARS. */
+    val seekStyle: String = "WAVEFORM",
+    /** HEART or THUMBS_UP. */
+    val favoriteStyle: String = "HEART",
+    /** One of [LyricsIconStyles]. */
+    val lyricsIconStyle: String = "LINES_NOTE",
+    /** One of [DownloadIconStyles]. */
+    val downloadIconStyle: String = "BLUE",
+    /** One of [PlaylistIconStyles]. */
+    val playlistIconStyle: String = "WHITE_PLUS",
+    /** One of [MoreIconStyles]. */
+    val moreIconStyle: String = "BLUE",
+    /** Use the original lyrics, save, playlist, heart and menu marks. */
+    val useDefaultIcons: Boolean = false,
+) {
+    fun normalized(): NowPlayingLayout {
+        val known = ControlCatalog.toSet()
+        val cleanActions = actions.distinct().filter { it in known }
+        // The 3-dot menu lives on the More circle; keep it available even after a custom
+        // action selection so the user can always come back to this editor.
+        val withMore = if ("more" in cleanActions) {
+            cleanActions
+        } else {
+            (cleanActions.take(4) + "more")
+        }.take(5)
+        val cleanTransport = transport.distinct()
+            .filter { it in known && it !in withMore }
+            .take(5)
+        return copy(
+            sections = sections.normalizedWith(DefaultSections),
+            title = title.normalizedWith(DefaultTitle),
+            badges = badges.normalizedWith(DefaultBadges),
+            actions = withMore,
+            transport = cleanTransport,
+            seekStyle = seekStyle.takeIf { it in SeekStyles } ?: SeekStyles.first(),
+            favoriteStyle = favoriteStyle.takeIf { it in FavoriteStyles } ?: FavoriteStyles.first(),
+            lyricsIconStyle = lyricsIconStyle.takeIf { it in LyricsIconStyles }
+                ?: "LINES_NOTE",
+            downloadIconStyle = downloadIconStyle.takeIf { it in DownloadIconStyles }
+                ?: "BLUE",
+            playlistIconStyle = playlistIconStyle.takeIf { it in PlaylistIconStyles }
+                ?: "WHITE_PLUS",
+            moreIconStyle = moreIconStyle.takeIf { it in MoreIconStyles } ?: "BLUE",
+        )
+    }
+
+    private fun List<String>.normalizedWith(defaults: List<String>): List<String> {
+        val known = defaults.toSet()
+        val kept = distinct().filter { it in known }
+        return kept + defaults.filterNot { it in kept }
+    }
+
+    companion object {
+        val DefaultSections: List<String> = listOf(
+            "title",
+            "subtitle",
+            "badges",
+            "scrubber",
+            "actions",
+            "transport",
+            "visualizer",
+        )
+        val DefaultTitle: List<String> = listOf("title", "lyrics")
+        val DefaultBadges: List<String> = listOf("quality", "ring", "ping", "info", "share")
+        val DefaultActions: List<String> = listOf(
+            "ffmpeg",
+            "download",
+            "playlist",
+            "device",
+            "more",
+        )
+        val DefaultTransport: List<String> = listOf("queue", "prev", "play", "next", "heart")
+
+        /** Actions available through the editor's "+" picker but not visible by default. */
+        val ActionExtras: List<String> = listOf("mix", "lyrics", "queue", "favorite")
+
+        /** Every item that may live in either control row. */
+        val ControlCatalog: List<String> =
+            (DefaultActions + ActionExtras + DefaultTransport).distinct()
+
+        val SeekStyles: List<String> = listOf("WAVEFORM", "LINE", "BARS")
+        val FavoriteStyles: List<String> = listOf("HEART", "THUMBS_UP")
+
+        /** The six lyrics glyph treatments offered in the Looks card. */
+        val LyricsIconStyles: List<String> = listOf(
+            "BARS",
+            "LINES_NOTE",
+            "LINES_NOTE_OUTLINE",
+            "NOTE_LYRICS",
+            "NOTE",
+            "LINES_NOTE_BLACK",
+        )
+
+        val DownloadIconStyles: List<String> = listOf(
+            "GREEN",
+            "BLUE",
+            "BLUE_OUTLINE",
+            "BLUE_RED",
+            "BLACK",
+        )
+
+        val PlaylistIconStyles: List<String> = listOf(
+            "NOTE",
+            "GREEN_NOTE",
+            "SPLIT_PLUS",
+            "WHITE_PLUS",
+            "BLUE_PLUS",
+            "BLACK_PLUS",
+            "OUTLINE_PLUS",
+        )
+
+        val MoreIconStyles: List<String> = listOf(
+            "RING_BLUE",
+            "BLUE_RING",
+            "OUTLINE",
+            "BLACK",
+            "BLUE",
+        )
+    }
+}
 
 @Serializable
 data class NetworkSettings(

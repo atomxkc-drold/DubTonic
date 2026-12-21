@@ -46,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -264,29 +265,35 @@ fun HomeScreen(
         )
     }
     // Covers for the dial: albums per slice, with on-device artwork standing in for theirs.
-    val eraArt = remember(dialTracks, buckets, ui.timeMachineLens, userPlays) {
-        buckets.associate { bucket ->
-            bucket.id to tracksInEra(
-                tracks = dialTracks,
-                bucket = bucket,
-                lens = ui.timeMachineLens,
-                localPlays = userPlays,
-            ).mapNotNull { track ->
-                val art = localArt[track.id] ?: run {
-                    val id = track.coverArtId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    viewModel.artUri(id) ?: return@mapNotNull null
+    // This walks the library once per bucket, so it runs off the composition thread.
+    val eraArt by produceState<Map<String, List<EraArtSource>>>(
+        initialValue = emptyMap(),
+        dialTracks, buckets, ui.timeMachineLens, userPlays, localArt,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            buckets.associate { bucket ->
+                bucket.id to tracksInEra(
+                    tracks = dialTracks,
+                    bucket = bucket,
+                    lens = ui.timeMachineLens,
+                    localPlays = userPlays,
+                ).mapNotNull { track ->
+                    val art = localArt[track.id] ?: run {
+                        val id = track.coverArtId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        viewModel.artUri(id) ?: return@mapNotNull null
+                    }
+                    EraArtSource(
+                        album = track.album.ifBlank { track.title },
+                        year = track.year,
+                        art = art,
+                        format = track.format,
+                        bitsPerSample = track.bitsPerSample,
+                        sampleRateHz = track.sampleRateHz,
+                        genre = track.genre?.trim()?.takeIf { it.isNotBlank() }
+                            ?: track.genres?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() },
+                        plays = userPlays[track.id] ?: 0,
+                    )
                 }
-                EraArtSource(
-                    album = track.album.ifBlank { track.title },
-                    year = track.year,
-                    art = art,
-                    format = track.format,
-                    bitsPerSample = track.bitsPerSample,
-                    sampleRateHz = track.sampleRateHz,
-                    genre = track.genre?.trim()?.takeIf { it.isNotBlank() }
-                        ?: track.genres?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() },
-                    plays = userPlays[track.id] ?: 0,
-                )
             }
         }
     }
@@ -304,22 +311,28 @@ fun HomeScreen(
     val route = remember(tracks, mixSeed) {
         buildSonicFlow(tracks, seedId = null, maxTracks = 16, seed = mixSeed)
     }
+    val totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs } }
     var eraStart by rememberSaveable(tracks) { mutableStateOf<String?>(null) }
     val selectedEra = buckets.firstOrNull { it.id == eraStart } ?: buckets.maxByOrNull { it.count }
-    val dialFocus = remember(selectedEra, dialTracks, ui.timeMachineLens, userPlays, localArt) {
-        selectedEra?.let { bucket ->
-            dialFocusFor(
-                lens = ui.timeMachineLens,
-                bucket = bucket,
-                tracks = tracksInEra(
-                    tracks = dialTracks,
-                    bucket = bucket,
+    val dialFocus by produceState<DialFocus?>(
+        initialValue = null,
+        selectedEra, dialTracks, ui.timeMachineLens, userPlays, localArt,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            selectedEra?.let { bucket ->
+                dialFocusFor(
                     lens = ui.timeMachineLens,
-                    localPlays = userPlays,
-                ),
-                plays = userPlays,
-                artFor = dialArtFor,
-            )
+                    bucket = bucket,
+                    tracks = tracksInEra(
+                        tracks = dialTracks,
+                        bucket = bucket,
+                        lens = ui.timeMachineLens,
+                        localPlays = userPlays,
+                    ),
+                    plays = userPlays,
+                    artFor = dialArtFor,
+                )
+            }
         }
     }
 
@@ -499,8 +512,14 @@ fun HomeScreen(
                 val formatCounts = remember(tracks) {
                     tracks
                         .groupingBy { track ->
-                            track.format?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
-                                ?: "UNKNOWN"
+                            val format = track.format?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+                            when {
+                                format != null -> format
+                                // YouTube rows have no codec until a stream resolves; their
+                                // source is the honest label, not "UNKNOWN".
+                                track.id.startsWith("yt:") -> "YT MUSIC"
+                                else -> "UNKNOWN"
+                            }
                         }
                         .eachCount()
                 }
@@ -663,7 +682,7 @@ fun HomeScreen(
                     SonicFlowCard(
                         route = route,
                         trackCount = tracks.size,
-                        totalDurationMs = tracks.sumOf { it.durationMs },
+                        totalDurationMs = totalDurationMs,
                         accent = accent,
                         glow = aurora.blobs[1],
                         ink = ink,

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dubtonic.app.data.audio.FfmpegEngine
 import com.dubtonic.app.data.cache.AudioCacheEvictor
 import com.dubtonic.app.data.local.LocalLibraryRepository
 import com.dubtonic.app.data.local.LocalLibraryState
@@ -137,7 +138,11 @@ class SettingsViewModel @Inject constructor(
     private val artistProfiles: ArtistProfileRepository,
     private val syncCoordinator: com.dubtonic.app.data.sync.SyncCoordinator,
     private val youtube: YoutubeMusicRepository,
+    ffmpeg: FfmpegEngine,
 ) : ViewModel() {
+
+    /** False on a non-arm64 build or a package without the bundled executable. */
+    val ffmpegAvailable: Boolean = ffmpeg.available
 
     val youtubeConnected: StateFlow<Boolean> = youtube.connected
     val youtubeAccount: StateFlow<String?> = youtube.accountName
@@ -840,6 +845,30 @@ class SettingsViewModel @Inject constructor(
                 TranscodeProfile(enabled = true, codec = AudioCodec.FLAC, maxBitrateKbps = 0)
             }
         ))
+    }
+
+    fun setDownloadConversion(enabled: Boolean) = update {
+        it.copy(downloads = it.downloads.withConvert(enabled))
+    }
+
+    fun setDownloadCodec(codec: AudioCodec) = update {
+        it.copy(downloads = it.downloads.withCodec(codec))
+    }
+
+    fun setDownloadBitrate(value: Float) = update {
+        it.copy(downloads = it.downloads.withBitrate(value.roundToInt()))
+    }
+
+    fun setDownloadSampleRate(hz: Int) = update {
+        it.copy(downloads = it.downloads.withSampleRate(hz))
+    }
+
+    fun setDownloadChannels(channels: Int) = update {
+        it.copy(downloads = it.downloads.withChannels(channels))
+    }
+
+    fun setDownloadBitDepth(depth: Int) = update {
+        it.copy(downloads = it.downloads.withBitDepth(depth))
     }
 
     val local: StateFlow<LocalLibraryState> = localLibrary.state

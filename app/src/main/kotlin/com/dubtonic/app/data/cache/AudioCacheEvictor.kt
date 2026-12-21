@@ -43,7 +43,9 @@ class AudioCacheEvictor @Inject constructor(
         val directory = downloadsDir
         if (!directory.exists()) return@withContext
 
-        directory.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
+        directory.listFiles { file ->
+            file.name.endsWith(".part") || file.name.endsWith(".converting")
+        }?.forEach { it.delete() }
 
         for (entity in trackDao.byLocalUriIsNotNull()) {
             // On-device files live outside the downloads folder; their URI is not a file path.
@@ -70,7 +72,7 @@ class AudioCacheEvictor @Inject constructor(
 
         // Oldest access first: LRU order is the eviction order.
         val files = directory.listFiles()
-            ?.filter { !it.name.endsWith(".part") }
+            ?.filter { !it.name.endsWith(".part") && !it.name.endsWith(".converting") }
             ?.sortedBy { it.lastModified() }
             .orEmpty()
         var total = files.sumOf { it.length() }

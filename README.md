@@ -9,7 +9,7 @@
   <img alt="Media3" src="https://img.shields.io/badge/Media3-ExoPlayer-FF8A1E">
   <a href="https://github.com/atomxkc-drold/DubTonic/actions/workflows/android.yml"><img alt="Android CI" src="https://github.com/atomxkc-drold/DubTonic/actions/workflows/android.yml/badge.svg"></a>
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0-2C39C8">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.5.0-2C39C8">
 </p>
 
 **DubTonic** is an Android music player for people whose library is spread across a Subsonic /
@@ -57,6 +57,9 @@ The badge is the only place the source should show.
   the library itself — no smart-playlist plugin to install.
 - **Storage you can see.** One card splits server, local, stream cache and artwork into bars and
   a ring, with a format breakdown for the collection.
+- **Offline copies at your size.** A bundled FFmpeg re-encodes downloads on the phone to the
+  codec, bitrate, sample rate and channel count you pick (Opus, MP3, AAC or FLAC), so a large
+  server file does not have to cost the same device space.
 - **Matte, not glossy.** A frosted-surface design system with diffused shadows, capsule geometry,
   an ambient album-colour wash, and light/dark themes plus saved looks.
 

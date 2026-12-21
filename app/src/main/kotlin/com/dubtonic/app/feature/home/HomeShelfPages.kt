@@ -625,7 +625,11 @@ private fun ShelfPageHeader(
         leadTint = if (uri != null) runCatching { tintFor(uri) }.getOrNull() else null
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(start = 8.dp),
+        ) {
             HomeSectionPill(
                 title = shelf.title,
                 hint = "",
@@ -634,6 +638,7 @@ private fun ShelfPageHeader(
                 dark = isSystemInDarkTheme(),
                 expanded = null,
                 onToggle = null,
+                shadow = false,
             )
             Spacer(Modifier.height(6.dp))
             Text(

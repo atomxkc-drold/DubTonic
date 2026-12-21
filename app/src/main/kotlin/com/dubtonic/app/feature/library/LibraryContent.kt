@@ -98,6 +98,7 @@ import com.dubtonic.app.feature.player.PlayingBars
 import com.dubtonic.app.feature.player.audioQuality
 import com.dubtonic.app.feature.playlist.PlaylistArt
 import com.dubtonic.app.feature.playlist.SpringPill
+import com.dubtonic.app.core.model.DownloadPhase
 import com.dubtonic.app.core.model.DownloadProgress
 import com.dubtonic.app.ui.chrome.BrandBlue
 import com.dubtonic.app.ui.chrome.BrandYellow
@@ -778,11 +779,9 @@ internal fun TrackPill(
             .getOrDefault(DefaultArtColor)
     }
 
-    val pillColor by animateColorAsState(
-        targetValue = albumColor.copy(alpha = 0.22f).compositeOver(PillBase),
-        animationSpec = motion.slow(),
-        label = "pill",
-    )
+    // List rows apply the tint directly: animating two colours per row forces text
+    // re-layout while the user scrolls. Detail screens keep the animated version.
+    val pillColor = albumColor.copy(alpha = 0.22f).compositeOver(PillBase)
 
     val shape = PillShape
     val track = item.track
@@ -804,11 +803,7 @@ internal fun TrackPill(
         lightInk = Color(0xFF0B0F0E),
     )
     // Favouriting turns the note gold; unfavouriting fades it back to the row's own ink.
-    val noteTint by animateColorAsState(
-        targetValue = if (track.isFavorite) FavoriteGold else InkText.copy(alpha = 0.7f),
-        animationSpec = motion.slow(),
-        label = "favouriteNote",
-    )
+    val noteTint = if (track.isFavorite) FavoriteGold else InkText.copy(alpha = 0.7f)
 
     SwipeToQueue(
         enabled = swipeToQueue,
@@ -1174,11 +1169,7 @@ internal fun AlbumPill(
             .getOrDefault(DefaultArtColor)
     }
 
-    val pillColor by animateColorAsState(
-        targetValue = albumColor.copy(alpha = 0.22f).compositeOver(PillBase),
-        animationSpec = motion.slow(),
-        label = "albumPill",
-    )
+    val pillColor = albumColor.copy(alpha = 0.22f).compositeOver(PillBase)
 
     val shape = PillShape
     val meta = listOfNotNull(
@@ -1259,11 +1250,7 @@ internal fun ArtistPill(
             .getOrDefault(DefaultArtColor)
     }
 
-    val pillColor by animateColorAsState(
-        targetValue = artistColor.copy(alpha = 0.22f).compositeOver(PillBase),
-        animationSpec = motion.slow(),
-        label = "artistPill",
-    )
+    val pillColor = artistColor.copy(alpha = 0.22f).compositeOver(PillBase)
 
     val shape = PillShape
     val rowInk = pillInkOn(
@@ -1534,8 +1521,10 @@ internal fun SyncProgressPill(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = when {
-                    download != null -> "Downloading ${download.title}"
-                    else -> "Syncing library"
+                    download == null -> "Syncing library"
+                    download.phase == DownloadPhase.CONVERTING ->
+                        "Converting ${download.title}"
+                    else -> "Downloading ${download.title}"
                 },
                 color = PillInk,
                 style = MaterialTheme.typography.labelLarge,

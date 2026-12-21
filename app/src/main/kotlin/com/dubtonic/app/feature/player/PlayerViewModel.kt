@@ -21,7 +21,10 @@ import com.dubtonic.app.data.repository.TrackLyrics
 import com.dubtonic.app.data.repository.YoutubeMusicRepository
 import com.dubtonic.app.domain.settings.AppSettings
 import com.dubtonic.app.domain.settings.AudioCodec
+import com.dubtonic.app.domain.settings.NowPlayingLayout
 import com.dubtonic.app.domain.settings.UiSettings
+import com.dubtonic.app.data.audio.FfmpegEngine
+import com.dubtonic.app.data.audio.FfmpegUpdate
 import com.dubtonic.app.domain.repository.ArtistProfileRepository
 import com.dubtonic.app.domain.repository.MusicRepository
 import com.dubtonic.app.domain.repository.PlaylistSpec
@@ -61,6 +64,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** Outcome of "Save backdrop to gallery", surfaced to Now Playing as a transient pill. */
 sealed interface BackdropSaveState {
@@ -93,6 +97,7 @@ class PlayerViewModel @Inject constructor(
     private val scrobbler: com.dubtonic.app.data.scrobble.ListenBrainzScrobbler,
     private val youtubeMusic: YoutubeMusicRepository,
     private val lyricsRepository: LyricsRepository,
+    private val ffmpeg: FfmpegEngine,
 ) : ViewModel() {
 
     val session: StateFlow<SubsonicSession?> = credentials.session
@@ -125,19 +130,28 @@ class PlayerViewModel @Inject constructor(
 
     private val _lyrics = MutableStateFlow(LyricsUi())
     val lyrics: StateFlow<LyricsUi> = _lyrics.asStateFlow()
+    private var lyricsJob: Job? = null
+
+    /** Resets for a new track and starts the availability lookup the Lyrics button tints from. */
+    fun prepareLyrics() {
+        lyricsJob?.cancel()
+        _lyrics.value = LyricsUi()
+        loadLyrics()
+    }
 
     fun loadLyrics() {
         val track = details.value ?: return
-        if (_lyrics.value.loading) return
+        // A finished lookup sticks to this track: opening the sheet shows the result at once
+        // instead of flashing "Looking up lyrics…" for something the cache already holds.
+        if (_lyrics.value.loaded || _lyrics.value.loading) return
         _lyrics.value = LyricsUi(loading = true)
-        viewModelScope.launch {
+        lyricsJob = viewModelScope.launch {
             val result = runCatching { lyricsRepository.forTrack(track) }.getOrNull()
-            _lyrics.value = LyricsUi(lyrics = result, loaded = true)
+            // A slow lookup must not paint the previous track's lyrics onto the new one.
+            if (details.value?.id == track.id) {
+                _lyrics.value = LyricsUi(lyrics = result, loaded = true)
+            }
         }
-    }
-
-    fun clearLyrics() {
-        _lyrics.value = LyricsUi()
     }
 
     val appSettings: StateFlow<AppSettings> = settingsRepository.settings
@@ -516,6 +530,72 @@ class PlayerViewModel @Inject constructor(
 
     fun setVisualizerEnabled(enabled: Boolean) = update { settings ->
         settings.copy(ui = settings.ui.copy(visualizerEnabled = enabled))
+    }
+
+    /** True when this build carries an arm64 FFmpeg payload. */
+    val ffmpegAvailable: Boolean = ffmpeg.available
+
+    private val _ffmpegVersion = MutableStateFlow<String?>(null)
+    val ffmpegVersion: StateFlow<String?> = _ffmpegVersion.asStateFlow()
+
+    private val _ffmpegUpdate = MutableStateFlow<FfmpegUpdate>(FfmpegUpdate.Idle)
+    val ffmpegUpdate: StateFlow<FfmpegUpdate> = _ffmpegUpdate.asStateFlow()
+
+    /** Reads the bundled binary's version once, when the FFmpeg sheet first opens. */
+    fun loadFfmpegVersion() {
+        if (_ffmpegVersion.value != null) return
+        viewModelScope.launch { _ffmpegVersion.value = ffmpeg.version() }
+    }
+
+    fun checkFfmpegUpdate() {
+        if (_ffmpegUpdate.value == FfmpegUpdate.Checking) return
+        if (settingsRepository.settings.value.ui.privacyKillSwitch) {
+            _ffmpegUpdate.value = FfmpegUpdate.Failed("Privacy mode is on")
+            return
+        }
+        _ffmpegUpdate.value = FfmpegUpdate.Checking
+        viewModelScope.launch { _ffmpegUpdate.value = ffmpeg.checkForUpdate() }
+    }
+
+    fun setDownloadConversion(enabled: Boolean) = update { settings ->
+        settings.copy(downloads = settings.downloads.withConvert(enabled))
+    }
+
+    fun setDownloadCodec(codec: AudioCodec) = update { settings ->
+        settings.copy(downloads = settings.downloads.withCodec(codec))
+    }
+
+    fun setDownloadBitrate(value: Float) = update { settings ->
+        settings.copy(downloads = settings.downloads.withBitrate(value.roundToInt()))
+    }
+
+    fun setDownloadSampleRate(hz: Int) = update { settings ->
+        settings.copy(downloads = settings.downloads.withSampleRate(hz))
+    }
+
+    fun setDownloadChannels(channels: Int) = update { settings ->
+        settings.copy(downloads = settings.downloads.withChannels(channels))
+    }
+
+    fun setDownloadBitDepth(depth: Int) = update { settings ->
+        settings.copy(downloads = settings.downloads.withBitDepth(depth))
+    }
+
+    /** Apps offered by the save/cache popup, for both server and YouTube Music songs. */
+    fun setDownloadApps(packages: List<String>) = update { settings ->
+        settings.copy(
+            youtube = settings.youtube.copy(
+                downloadApps = packages.filter { it.isNotBlank() }.distinct().take(12),
+            ),
+        )
+    }
+
+    fun setNowPlayingLayout(layout: NowPlayingLayout) = update { settings ->
+        settings.copy(nowPlayingLayout = layout.normalized())
+    }
+
+    fun resetNowPlayingLayout() = update { settings ->
+        settings.copy(nowPlayingLayout = NowPlayingLayout())
     }
 
     private fun update(transform: (AppSettings) -> AppSettings) {

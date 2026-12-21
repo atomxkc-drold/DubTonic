@@ -32,6 +32,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -170,6 +171,17 @@ fun QueueSheet(
             if (state.queue.isEmpty()) {
                 EmptyQueue(muteColor = subtle)
             } else {
+                // Stable identity per queue entry: the index is not part of the key, so
+                // removing one row does not invalidate every key after it. Duplicates of the
+                // same mediaId still get distinct keys.
+                val queueKeys = remember(state.queue) {
+                    val seen = HashMap<String, Int>()
+                    state.queue.map { item ->
+                        val occurrence = (seen[item.mediaId] ?: 0) + 1
+                        seen[item.mediaId] = occurrence
+                        "${item.mediaId}#$occurrence"
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -180,7 +192,7 @@ fun QueueSheet(
                 ) {
                     itemsIndexed(
                         items = state.queue,
-                        key = { index, item -> "${item.mediaId}-$index" },
+                        key = { index, _ -> queueKeys.getOrElse(index) { "queue-$index" } },
                     ) { index, item ->
                         QueueRow(
                             item = item,

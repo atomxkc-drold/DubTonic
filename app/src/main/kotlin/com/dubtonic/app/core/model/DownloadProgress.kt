@@ -2,6 +2,12 @@ package com.dubtonic.app.core.model
 
 import kotlin.math.roundToInt
 
+/** What the download pipeline is doing right now. */
+enum class DownloadPhase {
+    DOWNLOADING,
+    CONVERTING,
+}
+
 /**
  * Live state of the download currently writing to disk.
  *
@@ -14,11 +20,13 @@ data class DownloadProgress(
     val bytesDownloaded: Long = 0,
     val totalBytes: Long = 0,
     val active: Boolean = true,
+    val phase: DownloadPhase = DownloadPhase.DOWNLOADING,
 ) {
-    val isDeterminate: Boolean get() = totalBytes > 0
+    val isDeterminate: Boolean
+        get() = phase == DownloadPhase.DOWNLOADING && totalBytes > 0
 
     val fraction: Float
-        get() = if (totalBytes > 0) {
+        get() = if (isDeterminate) {
             (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
         } else {
             0f
@@ -26,9 +34,13 @@ data class DownloadProgress(
 
     val percent: Int get() = (fraction * 100f).roundToInt()
 
-    /** "42%", or the bytes received when the length is unknown. */
+    /** "42%", bytes received when the length is unknown, or the conversion stage. */
     val label: String
-        get() = if (isDeterminate) "$percent%" else formatBytes(bytesDownloaded)
+        get() = when {
+            phase == DownloadPhase.CONVERTING -> "Converting…"
+            isDeterminate -> "$percent%"
+            else -> formatBytes(bytesDownloaded)
+        }
 }
 
 internal fun formatBytes(bytes: Long): String = when {

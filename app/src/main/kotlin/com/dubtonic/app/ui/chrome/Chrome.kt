@@ -456,9 +456,16 @@ fun BlurredArtworkBackground(
         Box(modifier.fillMaxSize().background(tint))
         return
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val request = remember(artwork) {
+        coil3.request.ImageRequest.Builder(context)
+            .data(artwork)
+            .size(256)
+            .build()
+    }
     Box(modifier.fillMaxSize().background(tint)) {
         AsyncImage(
-            model = artwork,
+            model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier

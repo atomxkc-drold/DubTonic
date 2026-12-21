@@ -28,8 +28,8 @@ android {
         applicationId = "com.dubtonic.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "YOUTUBE_API_KEY", "\"$youtubeApiKey\"")
         buildConfigField("String", "MB_CLIENT_ID", "\"$mbClientId\"")
@@ -64,6 +64,13 @@ android {
     }
 
     packaging {
+        // The bundled FFmpeg CLI is executed with Runtime.exec, and Android 10+ only allows
+        // that from the package's extracted native-library directory. `useLegacyPackaging`
+        // keeps extractNativeLibs=true so lib/arm64-v8a/libffmpeg.so exists as a file.
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libffmpeg.so"
+        }
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
             "/META-INF/DEPENDENCIES",

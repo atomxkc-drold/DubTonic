@@ -1083,6 +1083,34 @@ fun SettingsScreen(
                 item {
                     SettingsSectionHeader(
                         index = "07",
+                        title = "OFFLINE AUDIO",
+                        hint = "FFMPEG",
+                        hintColor = chrome.muted,
+                        motion = motion,
+                        expanded = isOpen(SettingsSectionKeys.DOWNLOADS),
+                        onToggle = { viewModel.toggleSettingsSection(SettingsSectionKeys.DOWNLOADS) },
+                    )
+                }
+                if (isOpen(SettingsSectionKeys.DOWNLOADS)) {
+                    item {
+                        ChromePanel {
+                            FfmpegOptionControls(
+                                settings = settings.downloads,
+                                available = viewModel.ffmpegAvailable,
+                                onConvert = viewModel::setDownloadConversion,
+                                onCodec = viewModel::setDownloadCodec,
+                                onBitrate = viewModel::setDownloadBitrate,
+                                onSampleRate = viewModel::setDownloadSampleRate,
+                                onChannels = viewModel::setDownloadChannels,
+                                onBitDepth = viewModel::setDownloadBitDepth,
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    SettingsSectionHeader(
+                        index = "08",
                         title = "NETWORK",
                         hint = "STREAMING",
                         hintColor = chrome.muted,
@@ -1144,7 +1172,7 @@ fun SettingsScreen(
                             },
                             valueText = when (codec) {
                                 AudioCodec.ORIGINAL -> "Source / original"
-                                AudioCodec.FLAC -> "Lossless, no cap"
+                                AudioCodec.FLAC, AudioCodec.WAV -> "Lossless, no cap"
                                 else -> "${settings.network.cellularTranscode.maxBitrateKbps} kbps"
                             },
                             range = if (codec.isLossless) {
@@ -1175,7 +1203,7 @@ fun SettingsScreen(
 
                 item {
                     SettingsSectionHeader(
-                        index = "08",
+                        index = "09",
                         title = "MUSIC STREAM LINKS",
                         hint = "ARTIST PAGES",
                         hintColor = chrome.muted,
@@ -1209,7 +1237,7 @@ fun SettingsScreen(
 
                 item {
                     SettingsSectionHeader(
-                        index = "09",
+                        index = "10",
                         title = "YOUTUBE MUSIC",
                         hint = "GOOGLE",
                         hintColor = chrome.muted,
@@ -1381,6 +1409,8 @@ fun SettingsScreen(
                 }
 
                 item { SettingsQuote() }
+
+                item { SettingsFooter() }
 
                 item { Spacer(Modifier.height(32.dp)) }
                 }

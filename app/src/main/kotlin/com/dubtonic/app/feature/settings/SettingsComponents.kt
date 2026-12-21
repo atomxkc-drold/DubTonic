@@ -9,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
@@ -73,10 +78,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dubtonic.app.BuildConfig
 import com.dubtonic.app.R
 import com.dubtonic.app.core.model.ServerHealth
 import com.dubtonic.app.core.model.ServerHealthGrade
@@ -1028,12 +1035,139 @@ internal fun SettingsQuote() {
     }
 }
 
+/** The app footer: build identity, device note and the project's GitHub handle. */
+@Composable
+internal fun SettingsFooter() {
+    val chrome = LocalChrome.current
+    val uriHandler = LocalUriHandler.current
+    val version = BuildConfig.VERSION_NAME.substringBefore("-").ifBlank { "1.5.0" }
+    ChromePanel(contentAlpha = 0.045f) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(R.drawable.footer_kc),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "DubTonic v$version",
+                    color = chrome.ink,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Made 100% on a Samsung Galaxy S25",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = "(Using AntiGem, Ollama, and Deepseek v4.1 Flash)",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            runCatching {
+                                uriHandler.openUri(
+                                    "https://github.com/atomxkc-drold?tab=repositories",
+                                )
+                            }
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.footer_github),
+                        contentDescription = "GitHub repositories",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                    )
+                    Text(
+                        text = "Atomxkc-Droid",
+                        color = chrome.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .padding(top = 5.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            runCatching {
+                                uriHandler.openUri("https://github.com/atomxkc-drold/OmniDex")
+                            }
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.footer_omnidex),
+                        contentDescription = "OmniDex",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                    )
+                    Text(
+                        text = "{OmniDex}",
+                        color = chrome.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline,
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 9.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ServiceIcon(R.drawable.footer_antigem, "AntiGem")
+            Spacer(Modifier.width(7.dp))
+            ServiceIcon(R.drawable.footer_ollama, "Ollama")
+            Spacer(Modifier.width(7.dp))
+            ServiceIcon(R.drawable.footer_deepseek, "DeepSeek")
+        }
+    }
+}
+
+@Composable
+private fun ServiceIcon(res: Int, description: String) {
+    Image(
+        painter = painterResource(res),
+        contentDescription = description,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(7.dp)),
+    )
+}
+
 @Composable
 internal fun SwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     caption: String? = null,
+    enabled: Boolean = true,
 ) {
     val chrome = LocalChrome.current
     Row(
@@ -1059,7 +1193,8 @@ internal fun SwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = if (enabled) onCheckedChange else null,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = chrome.accentInk,
                 checkedTrackColor = chrome.accent,

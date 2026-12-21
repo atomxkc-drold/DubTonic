@@ -7,6 +7,7 @@ import android.os.SystemClock
 import com.dubtonic.app.core.model.Album
 import com.dubtonic.app.core.model.Artist
 import com.dubtonic.app.core.model.AudioSourceType
+import com.dubtonic.app.core.model.DownloadPhase
 import com.dubtonic.app.core.model.DownloadProgress
 import com.dubtonic.app.core.model.PlayEvent
 import com.dubtonic.app.core.model.PlayStat
@@ -19,6 +20,7 @@ import com.dubtonic.app.core.model.UnifiedTrack
 import com.dubtonic.app.core.result.AppError
 import com.dubtonic.app.core.result.AppResult
 import com.dubtonic.app.core.util.M3u8Writer
+import com.dubtonic.app.data.audio.FfmpegEngine
 import com.dubtonic.app.data.cache.AudioCacheEvictor
 import com.dubtonic.app.data.canonical.CanonicalKeys
 import com.dubtonic.app.data.canonical.CanonicalLibrary
@@ -59,6 +61,8 @@ import com.dubtonic.app.domain.repository.MusicRepository
 import com.dubtonic.app.domain.repository.PlaylistSpec
 import com.dubtonic.app.domain.repository.SettingsRepository
 import com.dubtonic.app.domain.repository.SyncSummary
+import com.dubtonic.app.domain.settings.AudioCodec
+import com.dubtonic.app.domain.settings.DownloadAudioSettings
 import com.dubtonic.app.domain.settings.TranscodeProfile
 import com.dubtonic.app.feature.player.DownloadNotifier
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -115,6 +119,7 @@ class SubsonicMusicRepository @Inject constructor(
     private val downloadNotifier: DownloadNotifier,
     private val playlistCovers: PlaylistCoverStore,
     private val canonicalLibrary: CanonicalLibrary,
+    private val ffmpeg: FfmpegEngine,
 ) : MusicRepository {
     /** One sync at a time: the periodic worker and a manual sync used to overlap. */
     private val syncMutex = Mutex()
@@ -1173,19 +1178,56 @@ class SubsonicMusicRepository @Inject constructor(
                                 AppError.Network("Download truncated: expected $expectedBytes bytes")
                             )
                         }
-                        if (!temporary.renameTo(target)) {
-                            temporary.copyTo(target, overwrite = true)
+                        val conversion = settings.settings.value.downloads
+                        val converted = if (
+                            conversion.convert &&
+                            conversion.codec != AudioCodec.ORIGINAL &&
+                            ffmpeg.available
+                        ) {
+                            convertDownload(
+                                trackId = trackId,
+                                downloadId = downloadId,
+                                track = track,
+                                temporary = temporary,
+                                directory = directory,
+                                settings = conversion,
+                            )
+                        } else {
+                            null
                         }
+                        val finalTarget = converted?.file ?: target
+                        if (converted == null) {
+                            if (!temporary.renameTo(finalTarget)) {
+                                temporary.copyTo(finalTarget, overwrite = true)
+                            }
+                        }
+                        if (converted != null) {
+                            trackDao.updateDownloadedAudioInfo(
+                                id = downloadId,
+                                format = converted.format,
+                                kbps = converted.kbps,
+                                sizeBytes = converted.sizeBytes,
+                                sampleRate = converted.sampleRate,
+                                channels = converted.channels,
+                                bitsPerSample = converted.bitDepth,
+                            )
+                        }
+                        val uri = Uri.fromFile(finalTarget).toString()
+                        trackDao.markDownloaded(downloadId, uri)
+                        // A re-download can switch extension (e.g. .flac -> .m4a); remove the
+                        // old copy so the cache dial and eviction do not count a ghost.
+                        track.localUri
+                            ?.let(Uri::parse)
+                            ?.path
+                            ?.takeIf { it != finalTarget.absolutePath }
+                            ?.let { File(it).delete() }
+                        evictor.evictNow()
+                        _downloadProgress.value = null
+                        downloadNotifier.complete(track.title)
+                        AppResult.Success(uri)
                     } finally {
                         temporary.delete()
                     }
-
-                    val uri = Uri.fromFile(target).toString()
-                    trackDao.markDownloaded(downloadId, uri)
-                    evictor.evictNow()
-                    _downloadProgress.value = null
-                    downloadNotifier.complete(track.title)
-                    AppResult.Success(uri)
                 }
             } catch (error: IOException) {
                 downloadNotifier.fail(track.title, error.message ?: "network error")
@@ -1194,6 +1236,84 @@ class SubsonicMusicRepository @Inject constructor(
                 _downloadProgress.value = null
             }
         }
+
+    /** Facts about a converted download, written back to the track row. */
+    private data class ConvertedAudio(
+        val file: File,
+        val format: String,
+        val kbps: Int?,
+        val sizeBytes: Long,
+        val sampleRate: Int?,
+        val channels: Int?,
+        val bitDepth: Int?,
+    )
+
+    /**
+     * Re-encodes the just-downloaded bytes. Returns null when FFmpeg is missing, the file is
+     * already in the requested shape, or the encode failed; the caller then keeps the
+     * original download instead of losing the song.
+     */
+    private suspend fun convertDownload(
+        trackId: String,
+        downloadId: String,
+        track: Track,
+        temporary: File,
+        directory: File,
+        settings: DownloadAudioSettings,
+    ): ConvertedAudio? {
+        val staging = File(directory, "${downloadId.safeFileName()}.converting")
+        publishProgress(
+            DownloadProgress(
+                trackId = trackId,
+                title = track.title,
+                phase = DownloadPhase.CONVERTING,
+            ),
+            force = true,
+        )
+        return try {
+            val outcome = ffmpeg.convert(
+                input = temporary,
+                output = staging,
+                settings = settings,
+                sourceFormat = track.format,
+                sourceBitrateKbps = track.bitrateKbps,
+                sourceSampleRateHz = track.sampleRateHz,
+                sourceChannels = track.channels,
+                sourceBitDepth = track.bitsPerSample,
+                durationMs = track.durationMs,
+            )
+            if (outcome !is FfmpegEngine.Outcome.Success) {
+                if (outcome is FfmpegEngine.Outcome.Failure) {
+                    Log.w(TAG, "Download conversion failed for ${track.title}: ${outcome.message}")
+                }
+                return null
+            }
+            val target = File(
+                directory,
+                "${downloadId.safeFileName()}.${ffmpeg.extensionFor(settings.codec)}",
+            )
+            if (!staging.renameTo(target)) {
+                staging.copyTo(target, overwrite = true)
+            }
+            ConvertedAudio(
+                file = target,
+                format = settings.codec.name.lowercase(),
+                kbps = measuredKbps(target, track.durationMs),
+                sizeBytes = target.length(),
+                sampleRate = settings.sampleRateHz.takeIf { it > 0 } ?: track.sampleRateHz,
+                channels = settings.channels.takeIf { it > 0 } ?: track.channels,
+                bitDepth = settings.targetBitDepth(track.bitsPerSample),
+            )
+        } finally {
+            staging.delete()
+        }
+    }
+
+    /** Actual average bitrate of the saved file; used for lossless rows too. */
+    private fun measuredKbps(file: File, durationMs: Long): Int? {
+        if (durationMs <= 0L) return null
+        return ((file.length() * 8L) / durationMs).toInt().takeIf { it > 0 }
+    }
 
     /** Streams the body in small chunks so progress is real, not one jump at the end. */
     private fun copyWithProgress(
@@ -1291,6 +1411,7 @@ class SubsonicMusicRepository @Inject constructor(
         replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
 
     private companion object {
+        const val TAG = "DubTonicDownload"
         const val ARTIST_PAGE_SIZE = 500
         const val ALBUM_PAGE_SIZE = 500
         const val MAX_ARTIST_PAGES = 20

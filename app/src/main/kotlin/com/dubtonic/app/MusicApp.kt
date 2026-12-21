@@ -69,11 +69,16 @@ internal object CrashReports {
             write(context, FILE_NAME, describe(error))
             previous?.uncaughtException(thread, error)
         }
-        write(
-            context,
-            START_FILE_NAME,
-            "started build=${BuildConfig.VERSION_NAME} at=${timestamp()}",
-        )
+        // applicationContext is still null this early in attachBaseContext; the receiver
+        // itself is the Application, so write through it.
+        val app = context
+        kotlin.concurrent.thread(name = "crash-marker", isDaemon = true) {
+            write(
+                app,
+                START_FILE_NAME,
+                "started build=${BuildConfig.VERSION_NAME} at=${timestamp()}",
+            )
+        }
     }
 
     private fun describe(error: Throwable): String = buildString {

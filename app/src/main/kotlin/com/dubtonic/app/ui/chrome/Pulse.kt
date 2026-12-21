@@ -69,6 +69,7 @@ fun PulseDriver(
         var lastFrame = 0L
         var envelope = 0f
         var follower = 0f
+        var sinceWrite = 1f
         while (true) {
             val frame = withFrameNanos { it }
             val delta = if (lastFrame == 0L) {
@@ -95,9 +96,13 @@ fun PulseDriver(
             envelope = maxOf(target, envelope - delta * 2.2f)
 
             val next = (envelope.pow(0.85f) * depth).coerceIn(0f, 1f)
-            // Skip the write when nothing moved; an unchanged state value would still cost a
-            // snapshot check on every shadow on screen.
-            if (abs(next - signal.level.floatValue) > 0.002f) {
+            // 20 Hz is indistinguishable for a shadow halo; writing the state on every
+            // frame would redraw every shadow on screen 60×/s.
+            sinceWrite += delta
+            if (sinceWrite >= 0.05f &&
+                abs(next - signal.level.floatValue) > 0.002f
+            ) {
+                sinceWrite = 0f
                 signal.level.floatValue = next
             }
         }

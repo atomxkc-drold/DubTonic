@@ -590,6 +590,16 @@ private fun OutputBadge(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                     )
+                    // The source depth is part of the real reading, like the source rate.
+                    usb?.sourceBitsPerSample?.let { bits ->
+                        Text(
+                            text = "· $bits-bit",
+                            color = muted,
+                            style = codecStyle,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                        )
+                    }
                     // The source rate is the real reading: Android resamples it, and the
                     // negotiated rate is not published, so the DAC side says "up to".
                     usb?.sourceSampleRateHz?.let { hz ->
@@ -846,9 +856,11 @@ private fun FormatPanel(
     val shares = remember(slices) { percentShares(slices.map { it.second.toLong() }) }
     val tints = listOf(
         ink,
-        ink.copy(alpha = 0.66f),
-        ink.copy(alpha = 0.44f),
-        ink.copy(alpha = 0.28f),
+        ink.copy(alpha = 0.78f),
+        ink.copy(alpha = 0.62f),
+        ink.copy(alpha = 0.48f),
+        ink.copy(alpha = 0.34f),
+        ink.copy(alpha = 0.22f),
     )
     val shape = RoundedCornerShape(16.dp)
     Column(
@@ -918,16 +930,15 @@ private fun FormatPanel(
     }
 }
 
-/** Three biggest codecs, with everything smaller summed into OTHER and UNKNOWN kept last. */
+/** Up to six real formats stay named; anything beyond that is folded into OTHER. */
 private fun formatSlices(counts: Map<String, Int>): List<Pair<String, Int>> {
     val known = counts.entries
         .filter { it.key != "UNKNOWN" && it.value > 0 }
         .sortedByDescending { it.value }
-    val slices = known.take(3).map { it.key to it.value }.toMutableList()
-    val rest = known.drop(3).sumOf { it.value }
+    val slices = known.take(6).map { it.key to it.value }.toMutableList()
+    val rest = known.drop(6).sumOf { it.value }
     if (rest > 0) slices += "OTHER" to rest
-    // Server rows synced before the suffix was stored have no codec; keep them visible
-    // instead of claiming the known formats are the whole library.
+    // Non-YouTube rows synced before the suffix was stored have no codec.
     val unknown = counts["UNKNOWN"] ?: 0
     if (unknown > 0) slices += "UNKNOWN" to unknown
     return slices
@@ -1444,6 +1455,8 @@ internal fun HomeSectionPill(
     albumTint: Color? = null,
     /** Only the YOUR MUSIC box keeps hairline outlines now. */
     outline: Boolean = false,
+    /** False keeps the shelf header pill flat so its halo is never cut by the page edge. */
+    shadow: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val artwork = com.dubtonic.app.ui.chrome.LocalPlayingArtwork.current
@@ -1462,7 +1475,7 @@ internal fun HomeSectionPill(
     Box(
         modifier = modifier
             .height(if (compact) 48.dp else 44.dp)
-            .matteShadow(ChipShape, 8.dp)
+            .then(if (shadow) Modifier.matteShadow(ChipShape, 8.dp) else Modifier)
             .clip(ChipShape)
             .then(
                 when {

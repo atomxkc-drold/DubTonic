@@ -7,12 +7,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.dubtonic.app.MainActivity
 import com.dubtonic.app.R
 import com.dubtonic.app.domain.repository.MusicRepository
@@ -47,6 +50,36 @@ class PlaybackService : MediaLibraryService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val playerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    // Notification actions: shuffle on the back slot (left) and like on the forward slot
+    // (right), around the play/pause button the media notification keeps in the centre.
+    private val shuffleCommand = SessionCommand(ACTION_SHUFFLE, android.os.Bundle.EMPTY)
+    private val likeCommand = SessionCommand(ACTION_LIKE, android.os.Bundle.EMPTY)
+
+    private fun notificationButtons(liked: Boolean): List<CommandButton> = listOf(
+        CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(R.drawable.ic_notif_shuffle)
+            .setSessionCommand(shuffleCommand)
+            .setSlots(CommandButton.SLOT_BACK)
+            .setDisplayName("Shuffle")
+            .setEnabled(true)
+            .build(),
+        CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(
+                if (liked) R.drawable.ic_notif_like_filled else R.drawable.ic_notif_like,
+            )
+            .setSessionCommand(likeCommand)
+            .setSlots(CommandButton.SLOT_FORWARD)
+            .setDisplayName(if (liked) "Liked" else "Like")
+            .setEnabled(true)
+            .build(),
+    )
+
+    private fun updateNotificationButtons(liked: Boolean) {
+        if (::librarySession.isInitialized) {
+            librarySession.setMediaButtonPreferences(notificationButtons(liked))
+        }
+    }
     // BitmapLoader's contract is synchronous, so artwork is decoded off the main thread.
     private val artworkExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private lateinit var librarySession: MediaLibrarySession
@@ -75,7 +108,11 @@ class PlaybackService : MediaLibraryService() {
                 // A started track counts for Home's History, Top 10 and Discover shelves.
                 scope.launch { runCatching { musicRepository.recordPlay(mediaItem.mediaId) } }
                 scope.launch {
-                    engine.onTrackChanged(runCatching { musicRepository.track(mediaItem.mediaId) }.getOrNull())
+                    val track = runCatching { musicRepository.track(mediaItem.mediaId) }.getOrNull()
+                    engine.onTrackChanged(track)
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        updateNotificationButtons(track?.isFavorite == true)
+                    }
                 }
             }
         }
@@ -93,6 +130,7 @@ class PlaybackService : MediaLibraryService() {
 
         librarySession = MediaLibrarySession.Builder(this, engine.player, libraryCallback)
             .setSessionActivity(openAppIntent())
+            .setMediaButtonPreferences(notificationButtons(liked = false))
             .setBitmapLoader(SubsonicBitmapLoader(imageLoader, artworkExecutor))
             .build()
 
@@ -191,9 +229,43 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             resolver.lastQueue()
         }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: android.os.Bundle,
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                ACTION_SHUFFLE -> {
+                    val player = engine.player
+                    player.shuffleModeEnabled = !player.shuffleModeEnabled
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+
+                ACTION_LIKE -> {
+                    val mediaId = engine.player.currentMediaItem?.mediaId
+                        ?: return Futures.immediateFuture(
+                            SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE),
+                        )
+                    scope.launch {
+                        val track = runCatching { musicRepository.track(mediaId) }.getOrNull()
+                        val liked = !(track?.isFavorite ?: false)
+                        runCatching { musicRepository.toggleFavorite(mediaId, liked) }
+                        kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            updateNotificationButtons(liked)
+                        }
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+        }
     }
 
     private companion object {
         const val MAX_STORED_ITEMS = 1_000
+        const val ACTION_SHUFFLE = "com.dubtonic.app.action.SHUFFLE"
+        const val ACTION_LIKE = "com.dubtonic.app.action.LIKE"
     }
 }

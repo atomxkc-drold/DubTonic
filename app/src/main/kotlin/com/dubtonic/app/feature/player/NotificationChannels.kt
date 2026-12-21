@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.dubtonic.app.MainActivity
+import com.dubtonic.app.core.model.DownloadPhase
 import com.dubtonic.app.core.model.DownloadProgress
 import com.dubtonic.app.core.model.formatBytes
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -113,6 +114,7 @@ class DownloadNotifier @Inject constructor(
             .setContentTitle(progress.title.ifBlank { "Downloading" })
             .setContentText(
                 when {
+                    progress.phase == DownloadPhase.CONVERTING -> "Converting on device…"
                     progress.isDeterminate ->
                         "${progress.percent}% · ${formatBytes(progress.bytesDownloaded)}" +
                             " of ${formatBytes(progress.totalBytes)}"

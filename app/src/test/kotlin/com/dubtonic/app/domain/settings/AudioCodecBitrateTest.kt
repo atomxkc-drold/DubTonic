@@ -8,6 +8,7 @@ class AudioCodecBitrateTest {
     @Test
     fun `lossless codecs take no bitrate cap`() {
         assertEquals(0, AudioCodec.FLAC.coerceBitrate(320))
+        assertEquals(0, AudioCodec.WAV.coerceBitrate(320))
         assertEquals(0, AudioCodec.ORIGINAL.coerceBitrate(320))
     }
 

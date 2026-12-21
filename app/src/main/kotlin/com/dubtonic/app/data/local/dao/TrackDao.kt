@@ -98,6 +98,23 @@ interface TrackDao {
     @Query("UPDATE tracks SET isDownloaded = 1, localUri = :localUri WHERE id = :id")
     suspend fun markDownloaded(id: String, localUri: String)
 
+    /** Rewrites the codec facts after the bundled FFmpeg produced an offline copy. */
+    @Query(
+        "UPDATE tracks SET format = :format, bitrateKbps = :kbps, sizeBytes = :sizeBytes, " +
+            "sampleRateHz = COALESCE(:sampleRate, sampleRateHz), " +
+            "channels = COALESCE(:channels, channels), " +
+            "bitsPerSample = COALESCE(:bitsPerSample, bitsPerSample) WHERE id = :id"
+    )
+    suspend fun updateDownloadedAudioInfo(
+        id: String,
+        format: String,
+        kbps: Int?,
+        sizeBytes: Long,
+        sampleRate: Int?,
+        channels: Int?,
+        bitsPerSample: Int?,
+    )
+
     @Query("DELETE FROM tracks WHERE id = :id")
     suspend fun deleteById(id: String)
 

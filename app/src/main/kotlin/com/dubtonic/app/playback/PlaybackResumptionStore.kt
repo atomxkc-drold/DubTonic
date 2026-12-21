@@ -8,6 +8,11 @@ import com.dubtonic.app.data.settings.SettingsEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -31,24 +36,49 @@ class PlaybackResumptionStore @Inject constructor(
 ) {
     private val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun save(items: List<MediaItem>, index: Int, positionMs: Long) {
-        val capped = items.take(MAX_ITEMS).map { item ->
-            StoredQueueItem(
-                id = item.mediaId,
-                title = item.mediaMetadata.title?.toString(),
-                artist = item.mediaMetadata.artist?.toString(),
-                // Artwork URIs carry Subsonic auth tokens; never persist credentials on disk.
-                artworkUri = null,
-            )
+    private data class Snapshot(
+        val items: List<MediaItem>,
+        val index: Int,
+        val positionMs: Long,
+    )
+
+    /**
+     * Snapshotting up to 1 000 queue items and encoding them to JSON used to happen inside
+     * the player listener. It now runs on IO, conflated, so a skip or pause never blocks the
+     * frame that triggered it.
+     */
+    private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writes = Channel<Snapshot>(Channel.CONFLATED)
+
+    init {
+        writeScope.launch {
+            for (snapshot in writes) {
+                val capped = snapshot.items.take(MAX_ITEMS).map { item ->
+                    StoredQueueItem(
+                        id = item.mediaId,
+                        title = item.mediaMetadata.title?.toString(),
+                        artist = item.mediaMetadata.artist?.toString(),
+                        // Artwork URIs carry Subsonic auth tokens; never persist credentials on disk.
+                        artworkUri = null,
+                    )
+                }
+                val queue = StoredQueue(
+                    items = capped,
+                    index = snapshot.index.coerceIn(0, capped.lastIndex.coerceAtLeast(0)),
+                    positionMs = snapshot.positionMs.coerceAtLeast(0),
+                )
+                preferences.edit()
+                    .putString(
+                        KEY_QUEUE,
+                        SettingsEngine.json.encodeToString(StoredQueue.serializer(), queue),
+                    )
+                    .apply()
+            }
         }
-        val queue = StoredQueue(
-            items = capped,
-            index = index.coerceIn(0, capped.lastIndex.coerceAtLeast(0)),
-            positionMs = positionMs.coerceAtLeast(0),
-        )
-        preferences.edit()
-            .putString(KEY_QUEUE, SettingsEngine.json.encodeToString(StoredQueue.serializer(), queue))
-            .apply()
+    }
+
+    fun save(items: List<MediaItem>, index: Int, positionMs: Long) {
+        writes.trySend(Snapshot(items, index, positionMs))
     }
 
     fun load(): StoredQueue? {

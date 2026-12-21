@@ -98,6 +98,8 @@ import com.dubtonic.app.ui.chrome.BrandYellow
 import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.LocalPillTransparency
 import com.dubtonic.app.ui.chrome.pillOpacity
+import com.dubtonic.app.ui.icons.FfmpegGreen
+import com.dubtonic.app.ui.icons.FfmpegMarkIcon
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.image.AlbumColors
 import com.dubtonic.app.ui.image.BackdropLook
@@ -130,6 +132,24 @@ internal fun AlbumArtCard(
 ) {
     val shape = RoundedCornerShape(28.dp)
     val dissolveStart = (1f - fadeFraction).coerceIn(0.1f, 0.9f)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // The blurred band cannot resolve more than ~256 px, so never decode the cover twice at
+    // full screen size.
+    val blurredRequest = remember(artworkUri) {
+        artworkUri?.let {
+            coil3.request.ImageRequest.Builder(context)
+                .data(it)
+                .size(256)
+                .build()
+        }
+    }
+    val dissolveBrush = remember(dissolveStart) {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            dissolveStart to Color.Transparent,
+            1f to Color.Black,
+        )
+    }
 
     Box(
         modifier = modifier,
@@ -159,7 +179,7 @@ internal fun AlbumArtCard(
                 )
                 // Bottom band: the same cover, blurred, then darkened into the backdrop.
                 AsyncImage(
-                    model = artworkUri,
+                    model = blurredRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -169,11 +189,7 @@ internal fun AlbumArtCard(
                         .drawWithContent {
                             drawContent()
                             drawRect(
-                                brush = Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    dissolveStart to Color.Transparent,
-                                    1f to Color.Black,
-                                ),
+                                brush = dissolveBrush,
                                 blendMode = BlendMode.DstIn,
                             )
                         },
@@ -260,8 +276,16 @@ internal fun BoxScope.ArtworkBackdrop(uri: Uri?, blurRadiusDp: Int = 38) {
         return
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val backdropRequest = remember(uri) {
+        coil3.request.ImageRequest.Builder(context)
+            .data(uri)
+            .size(256)
+            .build()
+    }
+
     AsyncImage(
-        model = uri,
+        model = backdropRequest,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier
@@ -337,6 +361,35 @@ private fun MenuBackdrop(uri: Uri?, blurRadiusDp: Int, modifier: Modifier = Modi
 internal fun QualityLine(track: Track?, accent: Color) {
     if (track == null) return
     FullQualityLine(track = track)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun FfmpegQuickAction(
+    description: String,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val dark = LocalChrome.current.dark
+    val fill = if (dark) FfmpegGreen else Color.White
+    val mark = if (dark) Color.White else FfmpegGreen
+    Box(
+        Modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .background(fill.pillOpacity(LocalPillTransparency.current))
+            .combinedClickable(
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        FfmpegMarkIcon(
+            tint = mark,
+            contentDescription = description,
+            modifier = Modifier.size(23.dp),
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -446,9 +499,16 @@ internal fun BeatVisualizer(
     }
     var tick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(currentEnabled, currentActive) {
+        // Paused or analyser off: draw one calm pose and stop scheduling frames entirely.
+        if (!currentEnabled || !currentActive) {
+            for (band in 0 until bandCount) bars[band] = 0f
+            tick++
+            return@LaunchedEffect
+        }
         var lastFrame = 0L
         var quietSeconds = 0f
+        var sinceTick = 1f
         while (true) {
             val frame = withFrameNanos { it }
             val delta = if (lastFrame == 0L) {
@@ -483,7 +543,12 @@ internal fun BeatVisualizer(
                 bars[band] += (goal - bars[band]) * rate
                 peaks[band] = max(peaks[band] - delta * 0.42f, bars[band])
             }
-            tick++
+            // 30 Hz is smooth for a 39-bar glyph and halves the shader churn.
+            sinceTick += delta
+            if (sinceTick >= 1f / 30f) {
+                sinceTick = 0f
+                tick++
+            }
         }
     }
 
@@ -670,6 +735,7 @@ internal fun NowPlayingMenu(
     onOpenQueue: () -> Unit,
     onOpenSettings: () -> Unit,
     onLyrics: () -> Unit,
+    onEditLayout: () -> Unit,
     canEditMetadata: Boolean,
     onEditMetadata: () -> Unit,
 ) {
@@ -700,6 +766,13 @@ internal fun NowPlayingMenu(
                     onClick = {
                         onDismiss()
                         onLyrics()
+                    },
+                )
+                MenuRow(
+                    label = "Edit layout",
+                    onClick = {
+                        onDismiss()
+                        onEditLayout()
                     },
                 )
                 if (canEditMetadata) {
@@ -782,6 +855,7 @@ internal fun cellularCodecLabel(codec: AudioCodec): String = when (codec) {
     AudioCodec.AAC -> "AAC"
     AudioCodec.OPUS -> "Opus"
     AudioCodec.FLAC -> "FLAC"
+    AudioCodec.WAV -> "WAV"
 }
 
 
