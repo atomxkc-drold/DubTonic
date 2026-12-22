@@ -96,6 +96,8 @@ fun SourcePill(
         else -> Color.White
     }
     val ink = when {
+        // White YT Music capsule needs dark ink; the blue/yellow capsules need light ink.
+        resolved == PlaybackSource.YT_MUSIC -> Color.Black
         resolved == PlaybackSource.SUBSONIC && !isDownloaded -> Color.Black
         else -> Color.White
     }

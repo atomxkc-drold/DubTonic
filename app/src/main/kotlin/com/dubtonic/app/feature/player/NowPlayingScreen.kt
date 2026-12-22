@@ -956,6 +956,7 @@ fun NowPlayingScreen(
                             size = 72.dp,
                             source = playback.effectiveSource
                                 ?: com.dubtonic.app.core.model.PlaybackSource.YT_MUSIC,
+                            parallax = !appSettings.ui.reducedMotion,
                             onClick = viewModel::playPause,
                         )
                                 }
