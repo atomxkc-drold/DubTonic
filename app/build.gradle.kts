@@ -28,8 +28,8 @@ android {
         applicationId = "com.dubtonic.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.5.0"
+        versionCode = 3
+        versionName = "1.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "YOUTUBE_API_KEY", "\"$youtubeApiKey\"")
         buildConfigField("String", "MB_CLIENT_ID", "\"$mbClientId\"")
@@ -126,6 +126,7 @@ dependencies {
     implementation(libs.media3.common)
     implementation(libs.media3.datasource)
     implementation(libs.media3.database)
+    implementation(libs.mediapipe.tasks.text)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

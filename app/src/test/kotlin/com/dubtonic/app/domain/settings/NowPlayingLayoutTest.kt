@@ -103,11 +103,10 @@ class NowPlayingLayoutTest {
     }
 
     @Test
-    fun `default icons flag survives normalization`() {
-        assertEquals(false, NowPlayingLayout().normalized().useDefaultIcons)
-        assertEquals(
-            true,
-            NowPlayingLayout(useDefaultIcons = true).normalized().useDefaultIcons,
-        )
+    fun `normalization retires custom icon styles`() {
+        // The looks editor only keeps the seekbar and favourite choice now, so every
+        // layout normalizes to the default marks.
+        assertEquals(true, NowPlayingLayout().normalized().useDefaultIcons)
+        assertEquals(true, NowPlayingLayout(useDefaultIcons = false).normalized().useDefaultIcons)
     }
 }

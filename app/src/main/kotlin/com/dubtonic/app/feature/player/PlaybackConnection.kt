@@ -149,8 +149,9 @@ class PlaybackConnection @Inject constructor(
         controller?.seekToNextMediaItem()
     }
 
+    /** Restarts the current song; tapping again within the intro steps to the previous one. */
     fun previous() {
-        controller?.seekToPreviousMediaItem()
+        controller?.seekToPrevious()
     }
 
     /** Insert right after the playing item, or start the session when nothing is queued. */

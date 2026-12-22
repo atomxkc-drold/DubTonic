@@ -792,6 +792,66 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = 8.dp),
                         )
                         Text(
+                            text = "NOTIFICATION BUTTONS",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+                        )
+                        Text(
+                            text = "RIGHT · LIKE",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "THUMBS_UP" to "Thumbs up",
+                                "HEART" to "Heart",
+                            ).forEach { (value, label) ->
+                                ChromeChip(
+                                    label = label,
+                                    selected = settings.ui.notificationLikeIcon == value,
+                                    onClick = { viewModel.setNotificationLikeIcon(value) },
+                                )
+                            }
+                        }
+                        Text(
+                            text = "LEFT · ACTION",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "SHUFFLE" to "Shuffle",
+                                "REPEAT" to "Repeat",
+                                "AI_SHUFFLE" to "AI shuffle",
+                            ).forEach { (value, label) ->
+                                ChromeChip(
+                                    label = label,
+                                    selected = settings.ui.notificationLeftAction == value,
+                                    onClick = { viewModel.setNotificationLeftAction(value) },
+                                )
+                            }
+                        }
+                        Text(
+                            text = "AI shuffle orders the queue by what sounds closest to the " +
+                                "current song once Smart Library is enabled; it falls back to " +
+                                "ordinary shuffle otherwise.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.muted,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        Text(
                             text = "Buffer changes apply after the app restarts.",
                             style = MaterialTheme.typography.bodySmall,
                             color = chrome.muted,

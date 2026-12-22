@@ -136,7 +136,9 @@ class PlaybackEngine @Inject constructor(
             }
             launch {
                 settings.settings
-                    .map { it.ui.visualizerEnabled }
+                    // The pulse reads the same bands as the visualiser, so the tap must run
+                    // when either feature is on.
+                    .map { it.ui.visualizerEnabled || it.ui.pulseShadows }
                     .distinctUntilChanged()
                     .collect { enabled ->
                         visualizer.enabled = enabled

@@ -438,6 +438,8 @@ fun blendToCharcoal(color: Color, intensity: Float): Color =
 /** Brand blue and lime, lifted from the launcher icon. */
 val BrandBlue: Color = Color(0xFF1A22CC)
 val BrandYellow: Color = Color(0xFFFFC21A)
+/** Dark yellow/gold for the server source, readable with white in both themes. */
+val BrandGold: Color = Color(0xFFC9E86B)
 val PillInk: Color = Color(0xFF111111)
 
 /**
@@ -1046,6 +1048,27 @@ fun HeaderSearchButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
             Icons.Filled.Search,
             contentDescription = "Search",
             tint = chrome.ink,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Entry point to Smart Library: semantic search, moods and "more like this" on-device. */
+@Composable
+fun HeaderSmartButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val chrome = LocalChrome.current
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(chrome.ink.copy(alpha = 0.08f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            com.dubtonic.app.ui.icons.PlayerIcons.Sparkle,
+            contentDescription = "Smart library",
+            tint = chrome.accent,
             modifier = Modifier.size(20.dp),
         )
     }

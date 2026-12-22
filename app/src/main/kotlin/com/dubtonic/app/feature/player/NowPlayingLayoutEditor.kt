@@ -495,7 +495,7 @@ private fun LayoutCard(
                         group = "actions",
                         items = layout.actions,
                         labels = mapOf(
-                            "ffmpeg" to "FFMPEG",
+                            "ffmpeg" to "LYRICS",
                             "download" to "SAVE",
                             "playlist" to "PLAYLIST",
                             "device" to "OUTPUT",
@@ -828,39 +828,6 @@ private fun LooksCard(
                 fontSize = 8.sp,
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "DEFAULT ICONS",
-                    color = chrome.ink,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.6.sp,
-                )
-                Text(
-                    text = "The original lyrics, save, playlist, heart and menu marks.",
-                    color = chrome.muted,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 2,
-                )
-            }
-            Switch(
-                checked = layout.useDefaultIcons,
-                onCheckedChange = {
-                    onLayoutChange(layout.copy(useDefaultIcons = it))
-                },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = chrome.accentInk,
-                    checkedTrackColor = chrome.accent,
-                    uncheckedThumbColor = chrome.muted,
-                    uncheckedTrackColor = chrome.ink.copy(alpha = 0.12f),
-                ),
-            )
-        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "SEEKBAR",
@@ -901,35 +868,11 @@ private fun LooksCard(
                     LookChip(
                         label = label,
                         selected = layout.favoriteStyle == value,
-                        onClick = { onLayoutChange(layout.copy(favoriteStyle = value)) },
+                        onClick = { onLayoutChange(layout.copy(useDefaultIcons = false, favoriteStyle = value)) },
                     )
                 }
             }
         }
-        GlyphChoicesRow(
-            label = "LYRICS",
-            styles = NowPlayingLayout.LyricsIconStyles,
-            selected = layout.lyricsIconStyle,
-            onSelect = { onLayoutChange(layout.copy(lyricsIconStyle = it)) },
-        ) { style -> LyricsStyleIcon(style = style, size = 30.dp) }
-        GlyphChoicesRow(
-            label = "DOWNLOAD",
-            styles = NowPlayingLayout.DownloadIconStyles,
-            selected = layout.downloadIconStyle,
-            onSelect = { onLayoutChange(layout.copy(downloadIconStyle = it)) },
-        ) { style -> DownloadStyleIcon(style = style, size = 30.dp) }
-        GlyphChoicesRow(
-            label = "PLAYLIST",
-            styles = NowPlayingLayout.PlaylistIconStyles,
-            selected = layout.playlistIconStyle,
-            onSelect = { onLayoutChange(layout.copy(playlistIconStyle = it)) },
-        ) { style -> PlaylistStyleIcon(style = style, size = 30.dp) }
-        GlyphChoicesRow(
-            label = "MORE",
-            styles = NowPlayingLayout.MoreIconStyles,
-            selected = layout.moreIconStyle,
-            onSelect = { onLayoutChange(layout.copy(moreIconStyle = it)) },
-        ) { style -> MoreStyleIcon(style = style, size = 30.dp) }
     }
 }
 
@@ -1004,7 +947,7 @@ private fun ActionPickerDialog(
 ) {
     val chrome = LocalChrome.current
     val labels = mapOf(
-        "ffmpeg" to "FFmpeg",
+        "ffmpeg" to "Lyrics",
         "download" to "Save / download",
         "playlist" to "Add to playlist",
         "device" to "Output device",

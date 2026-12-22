@@ -1,8 +1,13 @@
 package com.dubtonic.app.feature.player
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -21,6 +26,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -42,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 fun LyricsSheet(
     title: String,
     artist: String,
+    artworkUri: android.net.Uri?,
     ui: PlayerViewModel.LyricsUi,
     positionMs: StateFlow<Long>,
     onDismiss: () -> Unit,
@@ -54,12 +62,20 @@ fun LyricsSheet(
         containerColor = chrome.base,
         contentColor = chrome.ink,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 28.dp),
-        ) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
+            com.dubtonic.app.ui.chrome.BlurredArtworkBackground(
+                artwork = artworkUri,
+                tint = chrome.base,
+                blurRadiusDp = 46,
+                scrimAlpha = if (chrome.dark) 0.74f else 0.86f,
+                modifier = Modifier.matchParentSize(),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .padding(bottom = 28.dp),
+            ) {
             Text(
                 text = "LYRICS",
                 color = chrome.muted,
@@ -68,21 +84,41 @@ fun LyricsSheet(
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.sp,
             )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = title.ifBlank { "Unknown track" },
-                color = chrome.ink,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (artist.isNotBlank()) {
-                Text(
-                    text = artist,
-                    color = chrome.muted,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                        .background(chrome.ink.copy(alpha = 0.10f)),
+                ) {
+                    if (artworkUri != null) {
+                        androidx.compose.foundation.Image(
+                            painter = coil3.compose.rememberAsyncImagePainter(artworkUri),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title.ifBlank { "Unknown track" },
+                        color = chrome.ink,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (artist.isNotBlank()) {
+                        Text(
+                            text = artist,
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(14.dp))
             when {
@@ -148,6 +184,7 @@ fun LyricsSheet(
         }
     }
 }
+}
 
 @Composable
 private fun SyncedLyrics(lines: List<LyricLine>, positionMs: StateFlow<Long>) {
@@ -198,6 +235,6 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: StateFlow<Long>) {
                 lineHeight = 23.sp,
                 modifier = Modifier.padding(vertical = 1.dp),
             )
+            }
         }
     }
-}

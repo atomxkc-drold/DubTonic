@@ -22,6 +22,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -93,6 +94,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
@@ -129,6 +131,7 @@ import com.dubtonic.app.ui.chrome.BrandBlue
 import com.dubtonic.app.ui.chrome.BrandYellow
 import com.dubtonic.app.ui.chrome.ConnectionPing
 import com.dubtonic.app.ui.chrome.LocalChrome
+import com.dubtonic.app.ui.components.YtMusicPlayButton
 import com.dubtonic.app.ui.components.SourceWaveRing
 import com.dubtonic.app.ui.icons.LyricsStyleIcon
 import com.dubtonic.app.ui.icons.DownloadStyleIcon
@@ -498,86 +501,7 @@ fun NowPlayingScreen(
                         )
                     }
                             }
-                            "lyrics" -> {
-                    // Words found: the button takes the accent colour so availability reads at a
-                    // glance. No words (or not looked up yet): it stays neutral glass.
-                    val hasLyrics = track != null && lyricsUi.lyrics != null
-                    if (useDefaultIcons) {
-                        val lyricsFill by animateColorAsState(
-                            targetValue = when {
-                                hasLyrics -> accent
-                                track != null -> Color.White.copy(alpha = 0.12f)
-                                else -> Color.White.copy(alpha = 0.05f)
-                            },
-                            animationSpec = tween(240),
-                            label = "lyricsFill",
-                        )
-                        val lyricsInk by animateColorAsState(
-                            targetValue = when {
-                                hasLyrics -> colors.onPrimary
-                                track != null -> Color.White.copy(alpha = 0.85f)
-                                else -> Color.White.copy(alpha = 0.3f)
-                            },
-                            animationSpec = tween(240),
-                            label = "lyricsInk",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(lyricsFill)
-                                .semantics {
-                                    contentDescription = if (hasLyrics) {
-                                        "Lyrics available"
-                                    } else {
-                                        "Lyrics"
-                                    }
-                                }
-                                .clickable(enabled = track != null) {
-                                    showLyrics = true
-                                    viewModel.loadLyrics()
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = PlayerIcons.Lyrics,
-                                contentDescription = null,
-                                tint = lyricsInk,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .then(
-                                    if (hasLyrics) {
-                                        Modifier.border(1.5.dp, accent, CircleShape)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .semantics {
-                                    contentDescription = if (hasLyrics) {
-                                        "Lyrics available"
-                                    } else {
-                                        "Lyrics"
-                                    }
-                                }
-                                .clickable(enabled = track != null) {
-                                    showLyrics = true
-                                    viewModel.loadLyrics()
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LyricsStyleIcon(
-                                style = appSettings.nowPlayingLayout.lyricsIconStyle,
-                                size = 34.dp,
-                            )
-                        }
-                    }
-                            }
+                            "lyrics" -> Unit
                         }
                     }
                 }
@@ -630,6 +554,17 @@ fun NowPlayingScreen(
                                                         .PlaybackSource.LOCAL,
                                                 )
                                         }
+                                        Image(
+                                            painter = painterResource(R.drawable.ffmpeg_pill),
+                                            contentDescription = "FFmpeg settings",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .height(22.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .clickable(enabled = track != null) {
+                                                    showFfmpeg = true
+                                                },
+                                        )
                                         // A YouTube Music row already names the service, so
                                         // the link's codec is the useful second half of the
                                         // line. Other sources keep their codec/bitrate badges
@@ -747,16 +682,6 @@ fun NowPlayingScreen(
             }
             val renderAction: @Composable (String) -> Unit = { item ->
                 when (item) {
-    "ffmpeg" -> {
-                        FfmpegQuickAction(
-                            description = "FFmpeg settings — hold for related mix",
-                            onLongClick = {
-                                viewModel.refreshRelatedMix()
-                                showRelated = true
-                            },
-                            onClick = { showFfmpeg = true },
-                        )
-                                }
     "download" -> {
                         if (useDefaultIcons) {
                             QuickAction(
@@ -955,7 +880,7 @@ fun NowPlayingScreen(
                             onClick = viewModel::queueRelatedMix,
                         )
                     }
-                    "lyrics" -> {
+                    "lyrics", "ffmpeg" -> {
                         if (useDefaultIcons) {
                             QuickAction(
                                 icon = PlayerIcons.Lyrics,
@@ -1025,36 +950,14 @@ fun NowPlayingScreen(
                         }
                                 }
     "play" -> {
-                        val lightButtons = !LocalChrome.current.dark
-                        val playFill = when {
-                            lightButtons && playback.isConnected ->
-                                Color.White.copy(alpha = if (playback.isPlaying) 0.92f else 0.80f)
-                            lightButtons -> Color.White.copy(alpha = 0.45f)
-                            playback.isConnected ->
-                                Color.White.copy(alpha = if (playback.isPlaying) 0.18f else 0.10f)
-                            else -> Color.White.copy(alpha = 0.05f)
-                        }
-                        Box(
-                            Modifier.size(72.dp).clip(CircleShape)
-                                .background(playFill)
-                        
-                                .clickable(enabled = playback.isConnected, onClick = viewModel::playPause),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (playback.isPlaying) PlayerIcons.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (playback.isPlaying) R.string.cd_pause else R.string.cd_play,
-                                ),
-                                tint = when {
-                                    lightButtons && playback.isConnected -> Color.Black
-                                    lightButtons -> Color.Black.copy(alpha = 0.35f)
-                                    playback.isConnected -> Color.White
-                                    else -> Color.White.copy(alpha = 0.35f)
-                                },
-                                modifier = Modifier.size(40.dp),
-                            )
-                        }
+                        YtMusicPlayButton(
+                            playing = playback.isPlaying,
+                            enabled = playback.isConnected,
+                            size = 72.dp,
+                            source = playback.effectiveSource
+                                ?: com.dubtonic.app.core.model.PlaybackSource.YT_MUSIC,
+                            onClick = viewModel::playPause,
+                        )
                                 }
     "next" -> {
                         IconButton(
@@ -1243,6 +1146,7 @@ fun NowPlayingScreen(
             LyricsSheet(
                 title = track?.title ?: playback.title,
                 artist = track?.artist ?: playback.artist,
+                artworkUri = playback.artworkUri,
                 ui = lyricsUi,
                 positionMs = viewModel.positionMs,
                 onDismiss = { showLyrics = false },

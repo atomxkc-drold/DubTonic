@@ -25,6 +25,7 @@ import com.dubtonic.app.R
 import com.dubtonic.app.core.model.PlaybackSource
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.ui.chrome.BrandBlue
+import com.dubtonic.app.ui.chrome.BrandGold
 import com.dubtonic.app.ui.chrome.BrandYellow
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.icons.YtMusicMark
@@ -90,13 +91,13 @@ fun SourcePill(
     }
     val background = when {
         isDownloaded -> BrandBlue
-        resolved == PlaybackSource.LOCAL -> Color.White
-        resolved == PlaybackSource.SUBSONIC -> BrandYellow
+        resolved == PlaybackSource.LOCAL -> BrandBlue
+        resolved == PlaybackSource.SUBSONIC -> BrandGold
         else -> Color.White
     }
     val ink = when {
-        isDownloaded -> BrandYellow
-        else -> Color.Black
+        resolved == PlaybackSource.SUBSONIC && !isDownloaded -> Color.Black
+        else -> Color.White
     }
     val vertical = if (compact) 3.dp else 4.dp
     val horizontal = if (compact) 7.dp else 8.dp
@@ -181,7 +182,7 @@ fun SourceIconBadge(
             modifier = modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(BrandYellow),
+                .background(BrandGold),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -195,13 +196,13 @@ fun SourceIconBadge(
             modifier = modifier
                 .size(size)
                 .clip(CircleShape)
-                .background(if (isDownloaded) BrandBlue else Color.White),
+                .background(BrandBlue),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = PlayerIcons.Smartphone,
                 contentDescription = if (isDownloaded) "Downloaded" else "On this device",
-                tint = if (isDownloaded) Color.White else BrandBlue,
+                tint = Color.White,
                 modifier = Modifier.size(size * 0.58f),
             )
         }

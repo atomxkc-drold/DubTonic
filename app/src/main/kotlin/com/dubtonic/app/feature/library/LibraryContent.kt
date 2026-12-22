@@ -732,7 +732,7 @@ internal fun FilterChipPill(
             Text(
                 label,
                 color = if (isLocal) {
-                    BrandYellow.copy(alpha = if (selected) 1f else 0.82f)
+                    Color.White.copy(alpha = if (selected) 1f else 0.82f)
                 } else {
                     PillInk.copy(alpha = if (selected) 1f else 0.72f)
                 },
@@ -745,8 +745,8 @@ internal fun FilterChipPill(
             containerColor = if (isLocal) BrandBlue.copy(alpha = 0.45f).pillOpacity(LocalPillTransparency.current) else PillBase.pillOpacity(LocalPillTransparency.current),
             selectedContainerColor = if (isLocal) BrandBlue.pillOpacity(LocalPillTransparency.current) else AccentTeal.copy(alpha = 0.22f).pillOpacity(LocalPillTransparency.current),
             disabledContainerColor = if (isLocal) BrandBlue.pillOpacity(LocalPillTransparency.current) else PillBase.pillOpacity(LocalPillTransparency.current),
-            labelColor = if (isLocal) BrandYellow else PillInk,
-            selectedLabelColor = if (isLocal) BrandYellow else PillInk,
+            labelColor = if (isLocal) Color.White else PillInk,
+            selectedLabelColor = if (isLocal) Color.White else PillInk,
             disabledLabelColor = PillInk.copy(alpha = 0.4f),
         ),
         border = null,

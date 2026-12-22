@@ -50,6 +50,8 @@ data class TrackUi(
 
 data class LibraryUiState(
     val tracks: List<TrackUi> = emptyList(),
+    /** Server tracks cached on this device, shown under Local → Server downloads. */
+    val downloaded: List<TrackUi> = emptyList(),
     val albums: List<AlbumUi> = emptyList(),
     val artists: List<ArtistUi> = emptyList(),
     val playlists: List<PlaylistUi> = emptyList(),
@@ -76,6 +78,8 @@ enum class LibraryFilter {
 sealed interface LibraryIntent {
     data class QueryChanged(val value: String) : LibraryIntent
     data class Play(val index: Int) : LibraryIntent
+    data class PlayTrack(val trackId: String) : LibraryIntent
+    data class PlayOffline(val trackId: String) : LibraryIntent
     data class PlayNext(val trackId: String) : LibraryIntent
     data class AddToQueue(val trackId: String) : LibraryIntent
     data object Sync : LibraryIntent
@@ -226,6 +230,20 @@ class LibraryViewModel @Inject constructor(
         when (intent) {
             is LibraryIntent.QueryChanged -> query.value = intent.value
             is LibraryIntent.Play -> play(intent.index)
+            is LibraryIntent.PlayTrack -> {
+                val index = state.value.tracks.indexOfFirst { it.track.id == intent.trackId }
+                if (index >= 0) play(index)
+            }
+            is LibraryIntent.PlayOffline -> {
+                val queue = state.value.downloaded
+                val index = queue.indexOfFirst { it.track.id == intent.trackId }
+                if (index >= 0) {
+                    connection.play(
+                        queue.map { it.track.toMediaItem(artworkFor(it.track.coverArtId)) },
+                        index,
+                    )
+                }
+            }
             is LibraryIntent.PlayNext -> queueTrack(intent.trackId, playNext = true)
             is LibraryIntent.AddToQueue -> queueTrack(intent.trackId, playNext = false)
             LibraryIntent.Sync -> sync()
@@ -288,6 +306,22 @@ class LibraryViewModel @Inject constructor(
             emptyList()
         }
 
+        val downloadedUi = if (section == LibrarySection.LOCAL) {
+            sortTracks(
+                library.tracks.filter { track ->
+                    track.isDownloaded && (
+                        q.isBlank() ||
+                            track.title.contains(q, true) ||
+                            track.artist.contains(q, true) ||
+                            track.album.contains(q, true)
+                        )
+                },
+                control.sort,
+            ).map { track -> TrackUi(track = track, artworkUri = artworkFor(track.coverArtId)) }
+        } else {
+            emptyList()
+        }
+
         val albumsUi = if (section == LibrarySection.ALBUMS) {
             library.albums
                 .filter { q.isBlank() || it.name.contains(q, ignoreCase = true) }
@@ -342,6 +376,7 @@ class LibraryViewModel @Inject constructor(
 
         return LibraryUiState(
             tracks = tracksUi,
+            downloaded = downloadedUi,
             albums = albumsUi,
             artists = artistsUi,
             playlists = playlistsUi,
@@ -376,8 +411,14 @@ class LibraryViewModel @Inject constructor(
                     it.copy(ui = it.ui.copy(libraryFilter = LibraryFilter.ALL.name))
                 }
             } else {
-                filter.value = runCatching { LibraryFilter.valueOf(saved) }
+                // The Offline pill moved under Local → Server downloads.
+                val restored = runCatching { LibraryFilter.valueOf(saved) }
                     .getOrDefault(LibraryFilter.ALL)
+                filter.value = if (restored == LibraryFilter.DOWNLOADED) {
+                    LibraryFilter.ALL
+                } else {
+                    restored
+                }
             }
             if (local.value.tracks.isEmpty() && local.value.folders.isNotEmpty()) {
                 localLibrary.rescan()

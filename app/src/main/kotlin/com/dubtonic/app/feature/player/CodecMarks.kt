@@ -61,18 +61,27 @@ fun BluetoothMark(size: Dp = 15.dp, modifier: Modifier = Modifier) {
  */
 @Composable
 fun LdacMark(height: Dp = 14.dp, modifier: Modifier = Modifier) {
-    Text(
-        text = "LDAC",
-        modifier = modifier,
-        color = Color(0xFFFFD21A),
-        style = TextStyle(
-            fontSize = (height.value * 0.74f).sp,
-            fontWeight = FontWeight.Black,
-            fontStyle = FontStyle.Italic,
-            letterSpacing = 0.1.sp,
-        ),
-        maxLines = 1,
-    )
+    val dark = com.dubtonic.app.ui.chrome.LocalChrome.current.dark
+    // The yellow wordmark disappears on the light canvas without a dark plate behind it.
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Color.Black.copy(alpha = if (dark) 0.28f else 0.34f))
+            .padding(horizontal = height * 0.34f, vertical = height * 0.05f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "LDAC",
+            color = Color(0xFFFFD21A),
+            style = TextStyle(
+                fontSize = (height.value * 0.74f).sp,
+                fontWeight = FontWeight.Black,
+                fontStyle = FontStyle.Italic,
+                letterSpacing = 0.1.sp,
+            ),
+            maxLines = 1,
+        )
+    }
 }
 
 /** The AAC mark: the nested signal arcs followed by the letters, sized for a text line. */

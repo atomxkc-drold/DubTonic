@@ -110,6 +110,7 @@ import com.dubtonic.app.ui.components.SourcePill
 import com.dubtonic.app.ui.chrome.BrandYellow
 import com.dubtonic.app.ui.chrome.ServerBadge
 import com.dubtonic.app.ui.icons.PlayerIcons
+import com.dubtonic.app.ui.icons.YtMusicMark
 import com.dubtonic.app.ui.theme.SpringSpecs
 import kotlin.math.PI
 import kotlin.math.abs
@@ -126,7 +127,7 @@ import kotlinx.coroutines.launch
 /** One cover on the Home fan: a library album or a single on-device file. */
 data class FanCard(
     val art: Uri?,
-    val local: Boolean,
+    val source: com.dubtonic.app.core.model.PlaybackSource,
     val onClick: () -> Unit,
 )
 
@@ -285,12 +286,14 @@ fun AlbumFan(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().aspectRatio(1f),
                 )
-                if (card.local) {
-                    LocalFanBadge(
+                when (card.source) {
+                    com.dubtonic.app.core.model.PlaybackSource.LOCAL -> LocalFanBadge(
                         modifier = Modifier.align(Alignment.BottomStart).padding(7.dp),
                     )
-                } else {
-                    ServerBadge(
+                    com.dubtonic.app.core.model.PlaybackSource.YT_MUSIC -> YtFanBadge(
+                        modifier = Modifier.align(Alignment.BottomStart).padding(7.dp),
+                    )
+                    else -> ServerBadge(
                         size = 24.dp,
                         scrim = Color.Black.copy(alpha = 0.42f),
                         modifier = Modifier.align(Alignment.BottomStart).padding(7.dp),
@@ -413,23 +416,21 @@ private fun QuickActionPill(
     }
 }
 
-/** Phone glyph plus LOCAL, drawn to match the supplied badge artwork. */
+/** Phone glyph only: the word LOCAL was unreadable on bright covers. */
 @Composable
 private fun LocalFanBadge(modifier: Modifier = Modifier) {
-    Row(
+    Box(
         modifier = modifier
-            .clip(PillShape)
-            .background(Color.Black.copy(alpha = 0.58f))
-            
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.56f)),
+        contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(9.dp)) {
+        Canvas(Modifier.size(11.dp)) {
             val w = size.width
             val h = size.height
             drawRoundRect(
-                color = Color.White,
+                color = Color(0xFF7C8CFF),
                 cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
             )
             drawRoundRect(
@@ -439,19 +440,26 @@ private fun LocalFanBadge(modifier: Modifier = Modifier) {
                 cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
             )
             drawRoundRect(
-                color = Color.White,
+                color = Color(0xFF7C8CFF),
                 topLeft = Offset(w * 0.42f, h * 0.82f),
                 size = Size(w * 0.16f, h * 0.10f),
                 cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
             )
         }
-        Text(
-            text = "LOCAL",
-            color = BrandYellow,
-            fontSize = 8.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-        )
+    }
+}
+
+/** YouTube Music mark on the same round scrim, for YT albums in the fan. */
+@Composable
+private fun YtFanBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.56f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        YtMusicMark(size = 14.dp)
     }
 }
 

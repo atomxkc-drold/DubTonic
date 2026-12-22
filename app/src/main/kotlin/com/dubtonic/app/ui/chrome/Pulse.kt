@@ -61,8 +61,8 @@ fun PulseDriver(
     val live by rememberUpdatedState(playing && enabled)
     val depth by rememberUpdatedState(strength.coerceIn(0f, 1f))
 
-    LaunchedEffect(live) {
-        if (!live) {
+    LaunchedEffect(live, depth) {
+        if (!live || depth <= 0.001f) {
             signal.level.floatValue = 0f
             return@LaunchedEffect
         }
@@ -70,6 +70,10 @@ fun PulseDriver(
         var envelope = 0f
         var follower = 0f
         var sinceWrite = 1f
+        var clock = 0f
+        var lastOnset = -10f
+        var onsets = 0
+        val previous = FloatArray(PULSE_BANDS)
         while (true) {
             val frame = withFrameNanos { it }
             val delta = if (lastFrame == 0L) {
@@ -78,22 +82,42 @@ fun PulseDriver(
                 ((frame - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.05f)
             }
             lastFrame = frame
+            clock += delta
 
             val bands = latest.get()
             var bass = 0f
             var weight = 0f
+            var flux = 0f
+            var high = 0f
             for (band in 0 until PULSE_BANDS) {
+                val value = bands[band].coerceIn(0f, 1f)
                 // The lowest band carries the most kick; the upper ones only add body.
                 val bandWeight = 1f - band / 10f
-                bass += bands[band].coerceIn(0f, 1f) * bandWeight
+                bass += value * bandWeight
                 weight += bandWeight
+                // Spectral flux: only rising energy marks an onset, so sustained bass or a
+                // fading tail cannot retrigger the halo.
+                flux += maxOf(0f, value - previous[band])
+                if (band >= 4) high += value
+                previous[band] = value
             }
             bass = if (weight > 0f) bass / weight else 0f
+            flux /= PULSE_BANDS
+            high /= (PULSE_BANDS - 4)
 
             follower += (bass - follower) * (1f - exp(-delta / 0.45f))
             val kick = ((bass - follower) / (follower + 0.08f)).coerceIn(0f, 1f)
-            val target = maxOf(kick, bass * 0.55f)
-            envelope = maxOf(target, envelope - delta * 2.2f)
+            val transient = maxOf(kick, flux * 2.2f)
+            // Refractory keeps a ringing kick from double-triggering; the beat counter
+            // accents every fourth onset so a 4/4 bar reads as a pulse, not a buzz.
+            val onset = transient > 0.12f && bass > 0.02f && clock - lastOnset > 0.11f
+            if (onset) {
+                lastOnset = clock
+                onsets++
+            }
+            var target = maxOf(transient, bass * 0.50f) + high * 0.18f
+            if (onset && onsets % 4 == 0) target *= 1.18f
+            envelope = maxOf(target.coerceIn(0f, 1f), envelope - delta * 2.2f)
 
             val next = (envelope.pow(0.85f) * depth).coerceIn(0f, 1f)
             // 20 Hz is indistinguishable for a shadow halo; writing the state on every

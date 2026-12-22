@@ -111,7 +111,7 @@ class HomeViewModel @Inject constructor(
     credentials: SubsonicCredentialsStore,
     localLibrary: LocalLibraryRepository,
     smartMixes: com.dubtonic.app.data.smart.SmartMixRepository,
-    playbackCache: SimpleCache,
+    private val playbackCache: SimpleCache,
     artworkStorage: ArtworkStorage,
 ) : ViewModel() {
 
@@ -142,9 +142,6 @@ class HomeViewModel @Inject constructor(
             val score = played * 1.5f + track.rating * 4f + (if (track.isFavorite) 2f else 0f)
             track to (played to score)
         }
-            .filter { (track, numbers) ->
-                numbers.first > 0 || track.rating > 0f || track.isFavorite
-            }
             .sortedWith(
                 compareByDescending<Pair<Track, Pair<Int, Float>>> { it.second.second }
                     .thenByDescending { it.second.first }
@@ -183,6 +180,16 @@ class HomeViewModel @Inject constructor(
     }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    /** Drops every cached stream so the CACHE slice can be reclaimed. */
+    fun clearStreamCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val keys = playbackCache.keys.toList()
+                keys.forEach { key -> runCatching { playbackCache.removeResource(key) } }
+            }
+        }
+    }
 
     /**
      * Album art, artist portraits, local covers, playlist covers and saved backdrops.

@@ -430,12 +430,6 @@ private fun ShelfModeBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = "VIEW",
-            color = muted,
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = FontFamily.Monospace,
-        )
         Spacer(Modifier.weight(1f))
         HomeShelfMode.entries.forEach { option ->
             val selected = option == mode

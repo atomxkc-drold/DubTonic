@@ -201,7 +201,7 @@
     <string name="download_cache_busy">Saving to the offline folder…</string>
     <string name="download_cache_cached">CACHED</string>
     <string name="settings_youtube_note">Cookies stay encrypted on this phone and are only sent to Google. DubTonic never sees your password. Streaming needs a network connection. To save a song, pick a download app above and use the download button on Now Playing.</string>
-    <string name="top_overall_songs">Top 10 songs</string>
+    <string name="top_overall_songs">Top tracks</string>
     <string name="youtube_explore">Explore</string>
     <string name="youtube_more">More</string>
     <string name="youtube_desktop_badge">Desktop</string>

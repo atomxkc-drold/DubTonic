@@ -235,8 +235,11 @@ enum class StorageGraphStyle {
     /** Capsule tracks and fills, like the rest of the pill language. */
     ROUNDED,
 
-    /** A segmented block meter, closer to a hardware bar graph. */
-    BAR,
+    /** One circle per source, diameter from the square root of its share. */
+    BUBBLES,
+
+    /** 10x10 grid: each cell is one percent of the collection. */
+    WAFFLE,
 }
 
 @Serializable
@@ -301,6 +304,10 @@ data class UiSettings(
     val pulseShadows: Boolean = true,
     /** How hard Pulse moves the halos, 0 (still) to 1. */
     val pulseStrength: Float = 0.7f,
+    /** Media notification, right button: THUMBS_UP or HEART. */
+    val notificationLikeIcon: String = "THUMBS_UP",
+    /** Media notification, left button: SHUFFLE, REPEAT or AI_SHUFFLE. */
+    val notificationLeftAction: String = "SHUFFLE",
     /** Battery percentage drawn as a glowing outline around the Bluetooth chip. */
     val showBatteryOutline: Boolean = true,
     /** Per-service credentials typed in Settings; blank falls back to the build token. */
@@ -664,6 +671,7 @@ data class NowPlayingLayout(
             playlistIconStyle = playlistIconStyle.takeIf { it in PlaylistIconStyles }
                 ?: "WHITE_PLUS",
             moreIconStyle = moreIconStyle.takeIf { it in MoreIconStyles } ?: "BLUE",
+            useDefaultIcons = true,
         )
     }
 

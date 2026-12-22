@@ -9,7 +9,7 @@
   <img alt="Media3" src="https://img.shields.io/badge/Media3-ExoPlayer-FF8A1E">
   <a href="https://github.com/atomxkc-drold/DubTonic/actions/workflows/android.yml"><img alt="Android CI" src="https://github.com/atomxkc-drold/DubTonic/actions/workflows/android.yml/badge.svg"></a>
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.5.0-2C39C8">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.6.0-2C39C8">
 </p>
 
 **DubTonic** is an Android music player for people whose library is spread across a Subsonic /
@@ -55,8 +55,19 @@ The badge is the only place the source should show.
   turns the library's own years and genres into a playable ring.
 - **Mixes without a server.** Era dials, local vibe stacks and Sonic Flow generate queues from
   the library itself — no smart-playlist plugin to install.
-- **Storage you can see.** One card splits server, local, stream cache and artwork into bars and
-  a ring, with a format breakdown for the collection.
+- **Storage you can see.** One card splits server, local, stream cache and artwork into a donut,
+  packed bubbles or a 10x10 waffle (switch on the card's gear), with a 2x2 legend, a format
+  breakdown and a savings estimate for re-encoding FLAC.
+- **Offline library, split.** Local now has two shelves — server downloads and on-device
+  folders — so cached server songs and scanned files never mix.
+- **Smart Library, on the phone.** An optional 6 MB sentence encoder (downloaded on request)
+  indexes the collection for semantic search, six mood filters, "more like this" and voice
+  search. Queries never leave the device; without the model everything falls back to keywords.
+- **A transport that matches the source.** The Now Playing play/pause is a YouTube Music-style
+  plate whose disc is lime for the server, blue for local files and red for YouTube Music; the
+  mini player uses the same control.
+- **Notification your way.** The media notification keeps previous / play / next, and Settings
+  picks the two outer buttons: shuffle, repeat or AI shuffle, and thumbs-up or heart.
 - **Offline copies at your size.** A bundled FFmpeg re-encodes downloads on the phone to the
   codec, bitrate, sample rate and channel count you pick (Opus, MP3, AAC or FLAC), so a large
   server file does not have to cost the same device space.
@@ -135,7 +146,7 @@ control.
 
 ## Status
 
-`1.5.0` is an active rebuild of the Flynx idea: a music player that behaves the same whatever the
+`1.6.0` is an active rebuild of the Flynx idea: a music player that behaves the same whatever the
 source is. Expect rough edges around release signing and store packaging; the debug build is the
 supported path today. Issues and focused pull requests are welcome.
 

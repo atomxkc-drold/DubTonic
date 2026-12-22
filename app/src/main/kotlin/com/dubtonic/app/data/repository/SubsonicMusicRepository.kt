@@ -724,6 +724,21 @@ class SubsonicMusicRepository @Inject constructor(
                 bulk.songs.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
                     trackDao.upsertSynced(chunk.map { it.toTrack(now).toEntity() })
                 }
+                // The bulk path fills the song table in one pass; the album index still has
+                // to be written from the server's album list, otherwise Albums stays empty.
+                val knownAlbums = runCatching { albumDao.all().associateBy { it.id } }
+                    .getOrDefault(emptyMap())
+                uniqueAlbums.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
+                    runCatching {
+                        albumDao.upsertAll(chunk.map { album ->
+                            val previous = knownAlbums[album.id]
+                            album.toAlbum(now).toEntity().copy(
+                                lastSyncedAtMs = now,
+                                isFavorite = previous?.isFavorite ?: false,
+                            )
+                        })
+                    }
+                }
                 trackCount = bulk.songs.size
                 albumCount = uniqueAlbums.size
                 runCatching { albumDao.markAllSynced(now) }

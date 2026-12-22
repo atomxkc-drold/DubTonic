@@ -593,6 +593,14 @@ class SettingsViewModel @Inject constructor(
         it.copy(ui = it.ui.copy(swipeRightAction = action))
     }
 
+    fun setNotificationLikeIcon(value: String) = update {
+        it.copy(ui = it.ui.copy(notificationLikeIcon = value))
+    }
+
+    fun setNotificationLeftAction(value: String) = update {
+        it.copy(ui = it.ui.copy(notificationLeftAction = value))
+    }
+
     fun setSwipeLeftAction(action: com.dubtonic.app.domain.settings.SwipeLeftAction) = update {
         it.copy(ui = it.ui.copy(swipeLeftAction = action))
     }

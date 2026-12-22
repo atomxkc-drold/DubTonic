@@ -82,6 +82,7 @@ import com.dubtonic.app.ui.chrome.BrandMark
 import com.dubtonic.app.ui.chrome.StickyBarEstimate
 import com.dubtonic.app.ui.chrome.StickyTopBar
 import com.dubtonic.app.ui.chrome.HeaderSearchButton
+import com.dubtonic.app.ui.chrome.HeaderSmartButton
 import com.dubtonic.app.ui.chrome.BrandHeader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -117,6 +118,7 @@ fun HomeScreen(
     onOpenPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenSmart: () -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
     onOpenMix: (mixId: String, seed: Long, index: Int) -> Unit = { _, _, _ -> },
     onOpenSoundPulse: () -> Unit = {},
@@ -354,14 +356,18 @@ fun HomeScreen(
         val fromLibrary = fanTracks.map { track ->
             FanCard(
                 art = viewModel.artworkFor(track),
-                local = false,
+                source = if (track.isYoutubeMusic) {
+                    com.dubtonic.app.core.model.PlaybackSource.YT_MUSIC
+                } else {
+                    com.dubtonic.app.core.model.PlaybackSource.SUBSONIC
+                },
                 onClick = { viewModel.playAlbumFrom(track) },
             )
         }
         val onDevice = local.tracks.shuffled().take(3).map { file ->
             FanCard(
                 art = file.artworkUri?.let(Uri::parse),
-                local = true,
+                source = com.dubtonic.app.core.model.PlaybackSource.LOCAL,
                 onClick = { viewModel.playLocalFrom(file.uri) },
             )
         }
@@ -488,7 +494,12 @@ fun HomeScreen(
 
                     BrandHeader(
                         onSettings = onOpenSettings,
-                        trailing = { HeaderSearchButton(onClick = onOpenSearch) },
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HeaderSmartButton(onClick = onOpenSmart)
+                                HeaderSearchButton(onClick = onOpenSearch)
+                            }
+                        },
                     )
 
                     Spacer(Modifier.height(18.dp))
@@ -566,6 +577,8 @@ fun HomeScreen(
                         onOpenLocalLibrary()
                     },
                     onOpenYoutube = onOpenYoutube,
+                    onClearCache = viewModel::clearStreamCache,
+                    onOpenSettings = onOpenSettings,
                 )
 
                 Spacer(Modifier.height(26.dp))
@@ -646,8 +659,8 @@ fun HomeScreen(
                 }
                 var topRatedOpen by rememberSaveable { mutableStateOf(true) }
                 CollapsibleSection(
-                    title = "TOP 10",
-                    hint = "${topRated.size} SONGS",
+                    title = "TOP TRACKS",
+                    hint = "${topRated.size} TRACKS",
                     expanded = topRatedOpen,
                     onToggle = { topRatedOpen = !topRatedOpen },
                     tint = sectionTints[4 % sectionTints.size],
@@ -716,7 +729,7 @@ fun HomeScreen(
                             TimeMachineLens.SONG_YEAR -> "${buckets.size} ERAS"
                             TimeMachineLens.USER_PLAYS -> "${buckets.size} COUNTS"
                             TimeMachineLens.QUALITY -> "${buckets.size} GRADES"
-                            TimeMachineLens.GENRE -> "${buckets.size} GENRES"
+                            TimeMachineLens.GENRE -> if (buckets.size == 1) "1 GENRE" else "${buckets.size} GENRES"
                         },
                         expanded = timeMachineOpen,
                         onToggle = {
@@ -821,7 +834,12 @@ fun HomeScreen(
                 BrandHeader(
                     onSettings = onOpenSettings,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                    trailing = { HeaderSearchButton(onClick = onOpenSearch) },
+                    trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HeaderSmartButton(onClick = onOpenSmart)
+                                HeaderSearchButton(onClick = onOpenSearch)
+                            }
+                        },
                 )
             }
         }

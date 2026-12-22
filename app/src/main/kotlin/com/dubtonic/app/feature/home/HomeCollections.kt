@@ -54,6 +54,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
@@ -77,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -103,6 +105,7 @@ import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.domain.settings.StorageGraphStyle
 import com.dubtonic.app.domain.settings.TimeMachineLens
 import com.dubtonic.app.ui.chrome.BrandBlue
+import com.dubtonic.app.ui.chrome.BrandGold
 import com.dubtonic.app.ui.chrome.BrandYellow
 import com.dubtonic.app.ui.chrome.LocalPillTransparency
 import com.dubtonic.app.ui.chrome.LocalShadowScale
@@ -119,6 +122,7 @@ import com.dubtonic.app.ui.theme.saturate
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Ring lens selector: quality, song year, genre or plays. */
 @Composable
@@ -284,6 +288,8 @@ internal fun CollectionCard(
     onOpenLibrary: () -> Unit,
     onOpenLocalLibrary: () -> Unit,
     onOpenYoutube: () -> Unit,
+    onClearCache: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(22.dp)
     val totalBytes = (serverBytes + localBytes + cacheBytes + imageBytes).coerceAtLeast(0L)
@@ -291,12 +297,14 @@ internal fun CollectionCard(
     // Server is blue, local is neutral black/white (white on dark), cache orange and
     // images green. Keeping the two library sources distinct at a glance without the
     // old yellow lettering that vanished on the light card.
-    val serverInk = ServerBlue
-    val localInk = ink
+    // Ink is white on the dark card, black on the light one.
+    val darkCard = ink.luminance() > 0.5f
+    val serverInk = if (darkCard) BrandGold else Color(0xFF71831E)
+    val localInk = if (darkCard) Color(0xFF5B6BFF) else BrandBlue
     val storageColors = listOf(serverInk, localInk, CacheOrange, ImageGreen)
-    val serverSegmentTint = BrandBlue
-    val localSegmentTint = ink
-    val localSegmentInk = if (ink.luminance() > 0.5f) Color.Black else Color.White
+    val serverSegmentTint = BrandGold
+    val localSegmentTint = BrandBlue
+    val localSegmentInk = Color.White
     // Downloads are part of the on-device collection; the server pill still lists the
     // whole server library because those songs remain streamable from Subsonic.
     val onDeviceCount = localCount + downloadCount
@@ -380,35 +388,101 @@ internal fun CollectionCard(
                         muted = muted,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                StorageMeterRow("SERVER", shares[0], serverBytes, serverInk, graphStyle, ink)
-                StorageMeterRow("LOCAL", shares[1], localBytes, localInk, graphStyle, ink)
-                StorageMeterRow("CACHE", shares[2], cacheBytes, CacheOrange, graphStyle, ink)
-                StorageMeterRow("IMAGES", shares[3], imageBytes, ImageGreen, graphStyle, ink)
-                Spacer(Modifier.height(6.dp))
-                // The dial sits back on the right with the legend beside it: bars carry the
-                // exact numbers, the ring gives the shape of the whole collection at a glance.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        StorageLegend("SERVER", shares[0], serverInk, ink)
-                        StorageLegend("LOCAL", shares[1], localInk, ink)
-                        StorageLegend("CACHE", shares[2], CacheOrange, ink)
-                        StorageLegend("IMAGES", shares[3], ImageGreen, ink)
+                    when (graphStyle) {
+                        StorageGraphStyle.BUBBLES -> StorageBubbles(
+                            shares = shares,
+                            colors = storageColors,
+                            totalBytes = totalBytes,
+                            ink = ink,
+                            modifier = Modifier.size(112.dp),
+                        )
+                        StorageGraphStyle.WAFFLE -> StorageWaffle(
+                            shares = shares,
+                            colors = storageColors,
+                            ink = ink,
+                            modifier = Modifier.size(112.dp),
+                        )
+                        else -> StorageDonut(
+                            shares = shares,
+                            colors = storageColors,
+                            totalBytes = totalBytes,
+                            ink = ink,
+                            muted = muted,
+                            modifier = Modifier.size(112.dp),
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    StoragePie3D(
-                        shares = shares,
-                        colors = storageColors,
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StorageLegendCell(
+                        label = "SERVER",
+                        percent = shares[0],
+                        bytes = serverBytes,
+                        dot = serverInk,
                         ink = ink,
-                        modifier = Modifier.size(104.dp),
+                        muted = muted,
+                        onClick = onOpenLibrary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StorageLegendCell(
+                        label = "LOCAL",
+                        percent = shares[1],
+                        bytes = localBytes,
+                        dot = localInk,
+                        ink = ink,
+                        muted = muted,
+                        onClick = onOpenLocalLibrary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StorageLegendCell(
+                        label = "CACHE",
+                        percent = shares[2],
+                        bytes = cacheBytes,
+                        dot = CacheOrange,
+                        ink = ink,
+                        muted = muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StorageLegendCell(
+                        label = "IMAGES",
+                        percent = shares[3],
+                        bytes = imageBytes,
+                        dot = ImageGreen,
+                        ink = ink,
+                        muted = muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                StorageShareBar(
+                    shares = shares,
+                    colors = storageColors,
+                    ink = ink,
+                )
+                val dominant = shares.maxOrNull() ?: 0f
+                if (dominant >= 95f) {
+                    val largest = listOf(serverBytes, localBytes, cacheBytes, imageBytes).maxOrNull() ?: 0L
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "All but ${formatSize((totalBytes - largest).coerceAtLeast(0L))} lives on the server.",
+                        color = muted,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace,
+                        lineHeight = 12.sp,
                     )
                 }
             }
@@ -476,8 +550,8 @@ internal fun CollectionCard(
                 label = "SERVER",
                 count = trackCount,
                 tint = serverSegmentTint,
-                labelColor = Color.White,
-                countColor = Color.White.copy(alpha = 0.72f),
+                labelColor = Color.Black,
+                countColor = Color.Black.copy(alpha = 0.72f),
                 shape = ChipShape,
                 modifier = Modifier.weight(1f),
                 onClick = onOpenLibrary,
@@ -786,6 +860,17 @@ private const val DIAL_TICKS = 36
 /** Unlit tick colour: dark charcoal on the dark card, per the hardware-meter look. */
 private val UnlitTick = Color(0xFF262629)
 
+/** Bytes with MB below a gigabyte, so small slices never read "<0.1 GB". */
+private fun formatSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb < 1024.0) {
+        if (mb < 1.0) "<1 MB" else "${mb.roundToInt()} MB"
+    } else {
+        "${formatGb(bytes)} GB"
+    }
+}
+
 /** Bytes as a short GB string: 47, 42.8, 0.3, or "<0.1" for a barely-there cache. */
 private fun formatGb(bytes: Long): String {
     if (bytes <= 0L) return "0"
@@ -869,15 +954,22 @@ private fun FormatPanel(
             .border(1.dp, ink.copy(alpha = 0.18f), shape)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        Text(
-            text = "FORMATS",
-            color = muted,
-            fontSize = 8.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.8.sp,
-            maxLines = 1,
-        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(ink.copy(alpha = 0.07f))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        ) {
+            Text(
+                text = "FORMATS",
+                color = muted,
+                fontSize = 8.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp,
+                maxLines = 1,
+            )
+        }
         Spacer(Modifier.height(5.dp))
         Row(
             modifier = Modifier
@@ -942,6 +1034,351 @@ private fun formatSlices(counts: Map<String, Int>): List<Pair<String, Int>> {
     val unknown = counts["UNKNOWN"] ?: 0
     if (unknown > 0) slices += "UNKNOWN" to unknown
     return slices
+}
+
+/** Flat ring with a minimum wedge per non-zero slice, so tiny shares stay visible. */
+@Composable
+private fun StorageDonut(
+    shares: List<Float>,
+    colors: List<Color>,
+    totalBytes: Long,
+    ink: Color,
+    muted: Color,
+    modifier: Modifier = Modifier,
+) {
+    val sweeps = remember(shares) { ringSweeps(shares) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = size.minDimension * 0.17f
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            val topLeft = Offset(stroke / 2f, stroke / 2f)
+            drawArc(
+                color = ink.copy(alpha = 0.08f),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(stroke),
+            )
+            var start = -90f
+            sweeps.forEachIndexed { index, sweep ->
+                if (sweep > 0f) {
+                    drawArc(
+                        color = colors.getOrElse(index) { ink },
+                        startAngle = start,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(stroke),
+                    )
+                    start += sweep
+                }
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = formatGb(totalBytes),
+                color = ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                text = "GB USED",
+                color = muted,
+                fontSize = 7.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.6.sp,
+            )
+        }
+    }
+}
+
+/** One cell of the 2x2 legend: dot + name, then amount and percentage underneath. */
+@Composable
+private fun StorageLegendCell(
+    label: String,
+    percent: Float,
+    bytes: Long,
+    dot: Color,
+    ink: Color,
+    muted: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+            )
+            .padding(vertical = 3.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dot),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                color = ink,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        Text(
+            text = "${formatSize(bytes)} · ${percentLabel(percent)}",
+            color = muted,
+            fontSize = 8.sp,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+    }
+}
+
+/** Legend row: colour dot, name, percentage, bytes, and a chevron when it opens something. */
+/** Packed bubbles: diameter follows sqrt(share); each non-zero source gets a bubble. */
+@Composable
+private fun StorageBubbles(
+    shares: List<Float>,
+    colors: List<Color>,
+    totalBytes: Long,
+    ink: Color,
+    modifier: Modifier = Modifier,
+) {
+    val order = remember(shares) {
+        shares.indices.filter { shares[it] > 0.0001f }.sortedByDescending { shares[it] }
+    }
+    val dominantText = remember(colors, order) {
+        if (order.isEmpty()) {
+            ink
+        } else {
+            val color = colors.getOrElse(order.first()) { ink }
+            if (color.luminance() > 0.45f) Color.Black else Color.White
+        }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            if (order.isEmpty()) return@Canvas
+            val minR = 6.dp.toPx()
+            val maxR = size.minDimension * 0.30f
+            val radii = FloatArray(shares.size)
+            order.forEach { index ->
+                radii[index] = (sqrt((shares[index] / 100f).coerceAtLeast(0f)) * maxR)
+                    .coerceAtLeast(minR)
+            }
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val points = arrayOfNulls<Offset>(shares.size)
+            order.forEachIndexed { rank, index ->
+                if (rank == 0) {
+                    points[index] = center
+                } else {
+                    val angle = Math.toRadians((360.0 / (order.size - 1) * (rank - 1)).toDouble())
+                    val distance = radii[order.first()] + radii[index] * 0.92f
+                    points[index] = Offset(
+                        center.x + (cos(angle) * distance).toFloat(),
+                        center.y + (sin(angle) * distance).toFloat(),
+                    )
+                }
+            }
+            order.forEach { index ->
+                val point = points[index] ?: return@forEach
+                drawCircle(
+                    color = colors.getOrElse(index) { ink },
+                    radius = radii[index],
+                    center = point,
+                )
+            }
+        }
+        if (order.isNotEmpty()) {
+            Text(
+                text = formatGb(totalBytes),
+                color = dominantText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+    }
+}
+
+/** 10x10 waffle: every cell is one percent, tiny sources get at least one cell. */
+@Composable
+private fun StorageWaffle(
+    shares: List<Float>,
+    colors: List<Color>,
+    ink: Color,
+    modifier: Modifier = Modifier,
+) {
+    val cells = remember(shares) { waffleCells(shares) }
+    Canvas(modifier) {
+        val gap = 1.dp.toPx()
+        val cell = (size.minDimension - gap * 9f) / 10f
+        var index = 0
+        repeat(100) { slot ->
+            val row = slot / 10
+            val column = slot % 10
+            while (index < cells.size && slot >= cells[index].first + cells[index].second) index++
+            val color = if (index < cells.size && slot >= cells[index].first) {
+                colors.getOrElse(cells[index].third) { ink }
+            } else {
+                ink.copy(alpha = 0.08f)
+            }
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(column * (cell + gap), row * (cell + gap)),
+                size = Size(cell, cell),
+                cornerRadius = CornerRadius(cell * 0.28f, cell * 0.28f),
+            )
+        }
+    }
+}
+
+/** Cell ranges for the waffle: one cell minimum per non-zero slice, then largest wins. */
+private fun waffleCells(shares: List<Float>): List<Triple<Int, Int, Int>> {
+    val counts = IntArray(shares.size)
+    shares.forEachIndexed { index, share ->
+        counts[index] = if (share > 0.0001f) {
+            (share.roundToInt()).coerceAtLeast(1)
+        } else {
+            0
+        }
+    }
+    var total = counts.sum()
+    while (total > 100) {
+        val largest = counts.indices.maxByOrNull { counts[it] } ?: break
+        if (counts[largest] <= 1) break
+        counts[largest]--
+        total--
+    }
+    while (total < 100) {
+        val largest = counts.indices.maxByOrNull { shares[it] } ?: break
+        counts[largest]++
+        total++
+    }
+    var start = 0
+    return counts.mapIndexed { index, count ->
+        Triple(start, count, index).also { start += count }
+    }.filter { it.second > 0 }
+}
+
+@Composable
+private fun StorageLegendRow(
+    label: String,
+    percent: Float,
+    bytes: Long,
+    dot: Color,
+    ink: Color,
+    muted: Color,
+    onClick: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+            )
+            .padding(vertical = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dot),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                color = ink,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.weight(1f))
+            if (onClick != null) {
+                Icon(
+                    Icons.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = muted.copy(alpha = 0.7f),
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
+        Text(
+            text = formatSize(bytes),
+            color = muted,
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 13.dp),
+        )
+    }
+}
+
+/** One 100% bar with a minimum pixel width per non-zero slice. */
+@Composable
+private fun StorageShareBar(
+    shares: List<Float>,
+    colors: List<Color>,
+    ink: Color,
+) {
+    val height = 10.dp
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(height),
+    ) {
+        val gap = 2.dp.toPx()
+        val minWidth = 3.dp.toPx()
+        val active = shares.count { it > 0.0001f }
+        if (active == 0) {
+            drawRoundRect(
+                color = ink.copy(alpha = 0.10f),
+                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+            )
+            return@Canvas
+        }
+        val usable = (size.width - gap * (active - 1)).coerceAtLeast(1f)
+        val reserved = minWidth * active
+        val flexible = (usable - reserved).coerceAtLeast(0f)
+        val sumShares = shares.filter { it > 0.0001f }.sum().coerceAtLeast(0.0001f)
+        var x = 0f
+        shares.forEachIndexed { index, share ->
+            if (share <= 0.0001f) return@forEachIndexed
+            val width = minWidth + flexible * (share / sumShares)
+            val radius = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(
+                color = colors.getOrElse(index) { ink },
+                topLeft = Offset(x, 0f),
+                size = Size(width, size.height),
+                cornerRadius = radius,
+            )
+            x += width + gap
+        }
+    }
+}
+
+/** Minimum 3° per non-zero slice, remaining angle split by share. */
+private fun ringSweeps(shares: List<Float>): List<Float> {
+    val active = shares.count { it > 0.0001f }
+    if (active == 0) return shares.map { 0f }
+    val minSweep = 3f
+    val flexible = (360f - minSweep * active).coerceAtLeast(0f)
+    val sum = shares.filter { it > 0.0001f }.sum().coerceAtLeast(0.0001f)
+    return shares.map { share ->
+        if (share <= 0.0001f) 0f else minSweep + flexible * (share / sum)
+    }
 }
 
 @Composable
@@ -1102,7 +1539,7 @@ private fun StorageBar(
             }
         }
 
-        StorageGraphStyle.BAR -> {
+        else -> {
             val lit = if (safe <= 0f) {
                 0
             } else {
@@ -1231,7 +1668,7 @@ private fun StorageStyleMenu(
             shadowElevation = 12.dp,
         ) {
             StorageStyleItem(
-                label = "Rounded graph",
+                label = "Donut",
                 selected = graphStyle == StorageGraphStyle.ROUNDED,
                 chrome = chrome,
             ) {
@@ -1239,11 +1676,19 @@ private fun StorageStyleMenu(
                 open = false
             }
             StorageStyleItem(
-                label = "Bar graph",
-                selected = graphStyle == StorageGraphStyle.BAR,
+                label = "Bubbles",
+                selected = graphStyle == StorageGraphStyle.BUBBLES,
                 chrome = chrome,
             ) {
-                onGraphStyle(StorageGraphStyle.BAR)
+                onGraphStyle(StorageGraphStyle.BUBBLES)
+                open = false
+            }
+            StorageStyleItem(
+                label = "Waffle",
+                selected = graphStyle == StorageGraphStyle.WAFFLE,
+                chrome = chrome,
+            ) {
+                onGraphStyle(StorageGraphStyle.WAFFLE)
                 open = false
             }
         }
@@ -1428,9 +1873,12 @@ private fun TopTenHeader(
         Spacer(Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         Image(
-            painter = painterResource(R.drawable.top10_badge),
-            contentDescription = "TOP 10",
-            modifier = Modifier.height(38.dp),
+            painter = painterResource(R.drawable.top_tracks_logo),
+            contentDescription = "TOP TRACKS",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .height(42.dp)
+                .clip(RoundedCornerShape(10.dp)),
         )
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Android 12 starting window gets a transparent icon so it never draws a zoomed,
+  cropped copy of the artwork before LaunchSplash fades the real mark in.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@android:color/transparent" />
+</shape>

@@ -50,6 +50,7 @@ import com.dubtonic.app.feature.settings.SettingsScreen
 import com.dubtonic.app.feature.song.SongDetailScreen
 import com.dubtonic.app.feature.soundpulse.SoundPulseScreen
 import com.dubtonic.app.feature.search.SearchScreen
+import com.dubtonic.app.feature.smart.SmartScreen
 import com.dubtonic.app.feature.youtube.YoutubeMusicScreen
 import com.dubtonic.app.ui.chrome.LocalLibraryIdentity
 import com.dubtonic.app.ui.chrome.LocalPillTransparency
@@ -97,6 +98,9 @@ data object SoundPulseRoute
 
 @Serializable
 data object SearchRoute
+
+@Serializable
+data object SmartRoute
 
 internal fun artistRoute(artistId: String) = ArtistRoute(artistId)
 
@@ -201,6 +205,7 @@ fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
                     },
                     onOpenYoutube = { navController.navigate(YoutubeRoute) },
                     onOpenSearch = { navController.navigate(SearchRoute) },
+                    onOpenSmart = { navController.navigate(SmartRoute) },
                     onOpenPlaylists = {
                         navController.navigate(libraryRoute(LibrarySection.PLAYLISTS))
                     },
@@ -298,6 +303,10 @@ fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
                 SearchScreen(
                     onBack = { navController.popBackStack() },
                 )
+            }
+
+            composable<SmartRoute> {
+                SmartScreen(onBack = { navController.popBackStack() })
             }
 
             composable<ArtistRoute> { backStackEntry ->

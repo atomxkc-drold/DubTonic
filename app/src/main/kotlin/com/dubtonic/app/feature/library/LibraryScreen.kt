@@ -188,6 +188,8 @@ fun LibraryScreen(
     // Only once per back-stack entry: coming back from an artist or album must keep whatever
     // list the user was browsing instead of snapping to Songs.
     var appliedInitialSection by rememberSaveable { mutableStateOf(false) }
+    // Local has two shelves: server tracks cached on this device, and files from folders.
+    var localPage by rememberSaveable { mutableStateOf(1) }
     LaunchedEffect(initialSection) {
         if (!appliedInitialSection) {
             appliedInitialSection = true
@@ -273,9 +275,17 @@ fun LibraryScreen(
 
                 Spacer(Modifier.height(10.dp))
 
+                var searchText by remember(state.section) { mutableStateOf(state.query) }
+                LaunchedEffect(state.query) {
+                    if (state.query != searchText) searchText = state.query
+                }
                 OutlinedTextField(
-                    value = state.query,
-                    onValueChange = { viewModel.onIntent(LibraryIntent.QueryChanged(it)) },
+                    value = searchText,
+                    onValueChange = {
+                        searchText = it
+                        viewModel.onIntent(LibraryIntent.QueryChanged(it))
+                    },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = InkText),
                     placeholder = { Text("Search library") },
                     leadingIcon = {
                         Icon(
@@ -297,6 +307,25 @@ fun LibraryScreen(
                     onSelect = { viewModel.onIntent(LibraryIntent.SectionChanged(it)) },
                 )
 
+                if (state.section == LibrarySection.LOCAL) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChipPill(
+                            label = "Server downloads",
+                            selected = localPage == 0,
+                            onClick = { localPage = 0 },
+                        )
+                        FilterChipPill(
+                            label = "Device files",
+                            selected = localPage == 1,
+                            onClick = { localPage = 1 },
+                        )
+                    }
+                }
+
                 if (state.section == LibrarySection.TRACKS) {
                     Spacer(Modifier.height(10.dp))
                     Row(
@@ -316,15 +345,6 @@ fun LibraryScreen(
                             onClick = {
                                 viewModel.onIntent(
                                     LibraryIntent.FilterChanged(LibraryFilter.FAVORITES)
-                                )
-                            },
-                        )
-                        FilterChipPill(
-                            label = "Offline",
-                            selected = state.filter == LibraryFilter.DOWNLOADED,
-                            onClick = {
-                                viewModel.onIntent(
-                                    LibraryIntent.FilterChanged(LibraryFilter.DOWNLOADED)
                                 )
                             },
                         )
@@ -361,7 +381,33 @@ fun LibraryScreen(
                         onOpenSong = onOpenSong,
                         onAddToPlaylist = { ids -> addToPlaylistIds = ids },
                     )
-                    LibrarySection.LOCAL -> LocalTracksContent(
+                    LibrarySection.LOCAL -> if (localPage == 0) {
+                        val downloads = state.downloaded
+                        TracksContent(
+                            state = state.copy(
+                                tracks = downloads,
+                                section = LibrarySection.TRACKS,
+                                filter = LibraryFilter.DOWNLOADED,
+                            ),
+                            motion = motion,
+                            colorFor = viewModel::colorFor,
+                            swipeToQueue = ui.swipeToQueue,
+                            swipeRightAction = ui.swipeRightAction,
+                            onIntent = { intent ->
+                                if (intent is LibraryIntent.Play) {
+                                    downloads.getOrNull(intent.index)?.let { item ->
+                                        viewModel.onIntent(LibraryIntent.PlayOffline(item.track.id))
+                                    }
+                                } else {
+                                    viewModel.onIntent(intent)
+                                }
+                            },
+                            onOpenArtist = onOpenArtist,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenSong = onOpenSong,
+                            onAddToPlaylist = { ids -> addToPlaylistIds = ids },
+                        )
+                    } else LocalTracksContent(
                         tracks = local.tracks,
                         scanning = local.scanning,
                         swipeToQueue = ui.swipeToQueue,

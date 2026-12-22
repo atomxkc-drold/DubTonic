@@ -45,6 +45,7 @@ import com.dubtonic.app.data.local.LocalTrack
 import com.dubtonic.app.ui.chrome.ConnectionDot
 import com.dubtonic.app.ui.chrome.matteShadow
 import com.dubtonic.app.ui.components.SourceWaveRing
+import com.dubtonic.app.ui.components.YtMusicPlayButton
 import com.dubtonic.app.ui.glass.GlassSurface
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.icons.YtMusicMark
@@ -187,23 +188,23 @@ fun SharedTransitionScope.MiniPlayer(
                                 .size(30.dp),
                             fallbackColor = Color.White,
                         )
-                        IconButton(onClick = onPrevious, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = onPrevious, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 imageVector = PlayerIcons.SkipPrevious,
                                 contentDescription = stringResource(R.string.cd_skip_previous),
-                                tint = Color.White.copy(alpha = 0.7f),
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(22.dp),
                             )
                         }
-                        IconButton(onClick = onPlayPause, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = if (state.isPlaying) PlayerIcons.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (state.isPlaying) R.string.cd_pause else R.string.cd_play,
-                                ),
-                                tint = Color.White,
-                            )
-                        }
-                        IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
+                        YtMusicPlayButton(
+                            playing = state.isPlaying,
+                            onClick = onPlayPause,
+                            size = 44.dp,
+                            source = state.effectiveSource
+                                ?: com.dubtonic.app.core.model.PlaybackSource.YT_MUSIC,
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                        )
+                        IconButton(onClick = onNext, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 imageVector = PlayerIcons.SkipNext,
                                 contentDescription = stringResource(R.string.cd_skip_next),

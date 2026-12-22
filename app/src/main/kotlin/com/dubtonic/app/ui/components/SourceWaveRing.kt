@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.dubtonic.app.core.model.PlaybackSource
+import com.dubtonic.app.ui.chrome.BrandGold
 import com.dubtonic.app.ui.chrome.BrandYellow
 import kotlin.math.PI
 import kotlin.math.cos
@@ -24,9 +25,9 @@ import kotlin.math.sin
 /** Blue for on-device files, the brand yellow for Subsonic, the YouTube red for YT Music. */
 fun sourceRingColor(source: PlaybackSource?): Color = when (source) {
     PlaybackSource.LOCAL -> LocalRingBlue
-    PlaybackSource.SUBSONIC -> BrandYellow
+    PlaybackSource.SUBSONIC -> BrandGold
     PlaybackSource.YT_MUSIC -> YtMusicRingRed
-    null -> BrandYellow
+    null -> BrandGold
 }
 
 val LocalRingBlue: Color = Color(0xFF4C6BFF)
@@ -47,7 +48,7 @@ fun SourceWaveRing(
     source: PlaybackSource?,
     animate: Boolean,
     modifier: Modifier = Modifier,
-    fallbackColor: Color = BrandYellow,
+    fallbackColor: Color = BrandGold,
 ) {
     val accent = if (source == null) fallbackColor else sourceRingColor(source)
     val phase: State<Float>? = if (animate && playing) {
