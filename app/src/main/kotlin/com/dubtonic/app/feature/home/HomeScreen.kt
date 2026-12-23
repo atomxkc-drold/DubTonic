@@ -467,6 +467,7 @@ fun HomeScreen(
                     onPrevious = playerViewModel::previous,
                     onNext = playerViewModel::next,
                     onOpenQueue = { showQueue = true },
+                    onDismiss = playerViewModel::dismissMiniPlayer,
                     format = details?.format ?: localTrack?.codec,
                     hiRes = isHiResPlayback(details, localTrack),
                     serverHealth = serverHealth,

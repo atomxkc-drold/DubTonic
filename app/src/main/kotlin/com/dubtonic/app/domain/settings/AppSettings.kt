@@ -304,10 +304,6 @@ data class UiSettings(
     val pulseShadows: Boolean = true,
     /** How hard Pulse moves the halos, 0 (still) to 1. */
     val pulseStrength: Float = 0.7f,
-    /** Media notification, right button: THUMBS_UP or HEART. */
-    val notificationLikeIcon: String = "THUMBS_UP",
-    /** Media notification, left button: SHUFFLE, REPEAT or AI_SHUFFLE. */
-    val notificationLeftAction: String = "SHUFFLE",
     /** Battery percentage drawn as a glowing outline around the Bluetooth chip. */
     val showBatteryOutline: Boolean = true,
     /** Per-service credentials typed in Settings; blank falls back to the build token. */
@@ -321,6 +317,8 @@ data class UiSettings(
     val privacyKillSwitch: Boolean = false,
     /** Pre-caches favorites and recently played tracks for offline playback. */
     val smartOfflineBuffer: Boolean = false,
+    /** Keeps favourited tracks downloaded on this phone, and fetches new favourites. */
+    val downloadFavorites: Boolean = false,
     val timeMachineLens: TimeMachineLens = TimeMachineLens.QUALITY,
     val undatedTrackMode: UndatedTrackMode = UndatedTrackMode.HIDDEN,
     val globalStreamsOptIn: Boolean = false,

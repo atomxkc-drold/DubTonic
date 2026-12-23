@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.LocalChrome
+import com.dubtonic.app.ui.components.SourceIconBadge
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.theme.PillShape
 
@@ -306,6 +307,8 @@ private fun QueueRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        SourceIconBadge(source = item.source, size = 18.dp)
+        Spacer(Modifier.width(6.dp))
         if (isCurrent) {
             Text(
                 text = "NOW",

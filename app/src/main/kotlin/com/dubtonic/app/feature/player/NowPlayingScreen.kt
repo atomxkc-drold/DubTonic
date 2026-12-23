@@ -674,8 +674,7 @@ fun NowPlayingScreen(
                 "mix", "lyrics", "favorite",
             )
             fun favoriteIcon(favorite: Boolean): ImageVector = when {
-                !useDefaultIcons &&
-                    appSettings.nowPlayingLayout.favoriteStyle == "THUMBS_UP" ->
+                appSettings.nowPlayingLayout.favoriteStyle == "THUMBS_UP" ->
                     PlayerIcons.ThumbUp
                 favorite -> Icons.Filled.Favorite
                 else -> Icons.Filled.FavoriteBorder
@@ -1488,8 +1487,8 @@ private fun LineScrubber(
         Box(
             Modifier
                 .offset(x = thumbX.coerceIn(0.dp, maxThumbX))
-                .size(12.dp)
-                .clip(CircleShape)
+                .size(width = 4.dp, height = 18.dp)
+                .clip(RoundedCornerShape(2.dp))
                 .background(accent),
         )
     }

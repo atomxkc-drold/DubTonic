@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,6 +68,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -228,6 +231,7 @@ fun LibraryScreen(
                         queueFromMiniPlayer = true
                         showQueue = true
                     },
+                    onDismiss = playerViewModel::dismissMiniPlayer,
                     format = details?.format ?: localTrack?.codec,
                     hiRes = isHiResPlayback(details, localTrack),
                     serverHealth = serverHealth,
@@ -241,6 +245,36 @@ fun LibraryScreen(
                     .fillMaxSize()
                     .padding(padding)
                     .imePadding()
+                    .pointerInput(state.section) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val edge = 28.dp.toPx()
+                            if (down.position.x > edge && down.position.x < size.width - edge) {
+                                return@awaitEachGesture
+                            }
+                            var dx = 0f
+                            var event: androidx.compose.ui.input.pointer.PointerEvent
+                            do {
+                                event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                dx += (change.position - change.previousPosition).x
+                                if (kotlin.math.abs(dx) > 10f) change.consume()
+                            } while (event.changes.any { it.pressed })
+                            val sections = listOf(
+                                LibrarySection.TRACKS,
+                                LibrarySection.ALBUMS,
+                                LibrarySection.ARTISTS,
+                                LibrarySection.LOCAL,
+                            )
+                            val index = sections.indexOf(state.section).coerceAtLeast(0)
+                            when {
+                                dx < -80f && index < sections.lastIndex ->
+                                    viewModel.onIntent(LibraryIntent.SectionChanged(sections[index + 1]))
+                                dx > 80f && index > 0 ->
+                                    viewModel.onIntent(LibraryIntent.SectionChanged(sections[index - 1]))
+                            }
+                        }
+                    }
                     .then(if (stickyBar) Modifier else Modifier.statusBarsPadding())
                     .motionBlurScroll(
                         enabled = ui.scrollBlurMode == ScrollBlurMode.MOTION && !ui.reducedMotion,

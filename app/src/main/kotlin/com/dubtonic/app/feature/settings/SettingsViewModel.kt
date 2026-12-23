@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -191,6 +192,49 @@ class SettingsViewModel @Inject constructor(
     private var cacheEvictJob: Job? = null
     private var syncScheduleJob: Job? = null
     val cacheMessage: StateFlow<String?> = _cacheMessage.asStateFlow()
+
+    private val _favoriteMessage = MutableStateFlow<String?>(null)
+    val favoriteMessage: StateFlow<String?> = _favoriteMessage.asStateFlow()
+    private var favoriteDownloadJob: Job? = null
+
+    /**
+     * Download favourites: turning it on immediately pulls every starred track that is not
+     * already on the phone, and new favourites are fetched as they are starred.
+     */
+    fun setDownloadFavorites(enabled: Boolean) {
+        update { it.copy(ui = it.ui.copy(downloadFavorites = enabled)) }
+        if (!enabled) {
+            favoriteDownloadJob?.cancel()
+            _favoriteMessage.value = null
+            return
+        }
+        favoriteDownloadJob?.cancel()
+        favoriteDownloadJob = viewModelScope.launch {
+            _favoriteMessage.value = "Looking for favourites…"
+            val pending = withContext(Dispatchers.IO) {
+                runCatching { musicRepository.tracksSnapshot() }.getOrDefault(emptyList())
+                    .filter { it.isFavorite && !it.isDownloaded && it.localUri == null }
+            }
+            if (pending.isEmpty()) {
+                _favoriteMessage.value = "Favourites are already on this phone"
+                return@launch
+            }
+            var done = 0
+            var failed = 0
+            pending.forEachIndexed { index, track ->
+                if (!isActive) return@launch
+                _favoriteMessage.value = "Downloading ${index + 1} of ${pending.size}: ${track.title}"
+                when (musicRepository.downloadTrack(track.id)) {
+                    is AppResult.Success -> done++
+                    is AppResult.Failure -> failed++
+                }
+            }
+            _favoriteMessage.value = buildString {
+                append("Downloaded $done of ${pending.size} favourites")
+                if (failed > 0) append(" · $failed failed")
+            }
+        }
+    }
 
     /**
      * Frees the two caches that grow without a user-facing download: Coil's artwork cache
@@ -591,14 +635,6 @@ class SettingsViewModel @Inject constructor(
 
     fun setSwipeRightAction(action: com.dubtonic.app.domain.settings.SwipeRightAction) = update {
         it.copy(ui = it.ui.copy(swipeRightAction = action))
-    }
-
-    fun setNotificationLikeIcon(value: String) = update {
-        it.copy(ui = it.ui.copy(notificationLikeIcon = value))
-    }
-
-    fun setNotificationLeftAction(value: String) = update {
-        it.copy(ui = it.ui.copy(notificationLeftAction = value))
     }
 
     fun setSwipeLeftAction(action: com.dubtonic.app.domain.settings.SwipeLeftAction) = update {

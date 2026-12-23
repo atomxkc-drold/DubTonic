@@ -4,7 +4,9 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +66,7 @@ fun SharedTransitionScope.MiniPlayer(
     hiRes: Boolean = false,
     serverHealth: ServerHealth = ServerHealth(),
     animate: Boolean = true,
+    onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (!state.hasQueue) return
@@ -79,7 +82,80 @@ fun SharedTransitionScope.MiniPlayer(
             .clip(playerShape)
             .background(Color.Black)
             .semantics { contentDescription = nowPlayingLabel }
-            .clickable(onClick = onClick),
+            // One gesture handler for the whole bar: a short double-tap window keeps a
+            // single tap opening Now Playing near-instantly, while a second tap inside it
+            // toggles playback and a horizontal/vertical drag changes track or dismisses.
+            .pointerInput(onClick, onPlayPause, onPrevious, onNext, onDismiss) {
+                var lastTapUp = 0L
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    var dx = 0f
+                    var dy = 0f
+                    var up: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                    var canceled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            canceled = true
+                            break
+                        }
+                        val delta = change.position - change.previousPosition
+                        dx += delta.x
+                        dy += delta.y
+                        if (kotlin.math.hypot(dx.toDouble(), dy.toDouble()) >
+                            viewConfiguration.touchSlop
+                        ) {
+                            change.consume()
+                        }
+                        if (!change.pressed) {
+                            up = change
+                            break
+                        }
+                        if (event.changes.none { it.pressed }) {
+                            canceled = true
+                            break
+                        }
+                    }
+                    val lifted = up
+                    if (canceled || lifted == null) return@awaitEachGesture
+                    if (kotlin.math.abs(dx) + kotlin.math.abs(dy) >
+                        viewConfiguration.touchSlop
+                    ) {
+                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                            if (dx > 90f) onNext() else if (dx < -90f) onPrevious()
+                        } else if (dy > 70f) {
+                            onDismiss()
+                        }
+                        lastTapUp = 0L
+                        return@awaitEachGesture
+                    }
+                    val upTime = lifted.uptimeMillis
+                    if (upTime - lastTapUp in 0..DOUBLE_TAP_WINDOW_MS) {
+                        lastTapUp = 0L
+                        onPlayPause()
+                        return@awaitEachGesture
+                    }
+                    lastTapUp = upTime
+                    // Wait briefly for a second tap before treating this as a single tap.
+                    val second = withTimeoutOrNull(DOUBLE_TAP_WINDOW_MS) {
+                        awaitFirstDown(requireUnconsumed = true)
+                    }
+                    if (second == null && lastTapUp == upTime) {
+                        lastTapUp = 0L
+                        onClick()
+                    } else if (second != null) {
+                        lastTapUp = 0L
+                        onPlayPause()
+                        // Drain the second tap so its release is not read as a new gesture.
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == second.id }
+                            if (change == null || !change.pressed) break
+                        }
+                    }
+                }
+            },
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(playerHeight)) {
             ArtworkBackdrop(state.artworkUri, blurRadiusDp = 30)
@@ -219,6 +295,9 @@ fun SharedTransitionScope.MiniPlayer(
 }
 
 const val SHARED_ART_KEY = "now-playing-album-art"
+
+/** Short window that separates a single tap from a double tap on the mini player. */
+private const val DOUBLE_TAP_WINDOW_MS = 150L
 
 /**
  * The mini player only knows the display format, so resolve the hi-res tier from the

@@ -32,10 +32,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +70,7 @@ import com.dubtonic.app.ui.chrome.ChromeTopBar
 import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.LocalPillTransparency
 import com.dubtonic.app.ui.chrome.pillOpacity
+import com.dubtonic.app.ui.components.SourceIconBadge
 import com.dubtonic.app.ui.icons.PlayerIcons
 
 /**
@@ -87,6 +91,7 @@ fun SmartScreen(
     val focusRequester = remember { FocusRequester() }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var listening by remember { mutableStateOf(false) }
+    var playlistDialog by remember { mutableStateOf(false) }
 
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -215,6 +220,38 @@ fun SmartScreen(
                     )
                 }
 
+                if (state.results.isNotEmpty() || state.notice != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = state.notice ?: "${state.results.size} tracks",
+                            color = if (state.notice != null) chrome.accent else chrome.muted,
+                            fontSize = 11.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.results.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(chrome.ink.copy(alpha = 0.08f))
+                                    .clickable { playlistDialog = true }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    text = "+ New playlist",
+                                    color = chrome.ink,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (state.loading) {
                     Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = chrome.accent, strokeWidth = 2.dp)
@@ -248,6 +285,37 @@ fun SmartScreen(
                 }
             }
         }
+    }
+
+    if (playlistDialog) {
+        var name by remember {
+            mutableStateOf(
+                state.heading.ifBlank { state.query }.trim().ifBlank { "Smart mix" },
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { playlistDialog = false },
+            title = { Text("New playlist") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Playlist name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.saveResultsAsPlaylist(name)
+                        playlistDialog = false
+                    },
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { playlistDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 
     // Keep the keyboard out of the first paint; focus only when the index is ready.
@@ -459,6 +527,8 @@ private fun SmartRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        SourceIconBadge(track = track, size = 20.dp)
+        Spacer(Modifier.width(8.dp))
         Icon(
             PlayerIcons.Sparkle,
             contentDescription = "More like this",

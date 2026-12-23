@@ -135,6 +135,7 @@ fun SettingsScreen(
     val deviceLink by viewModel.audioLink.collectAsStateWithLifecycle()
     val streamSampleRate by viewModel.streamSampleRateHz.collectAsStateWithLifecycle()
     val cacheMessage by viewModel.cacheMessage.collectAsStateWithLifecycle()
+    val favoriteMessage by viewModel.favoriteMessage.collectAsStateWithLifecycle()
     val themePalette by viewModel.themePalette.collectAsStateWithLifecycle()
     val backdropSaving by viewModel.backdropSaving.collectAsStateWithLifecycle()
     val backdropMessage by viewModel.backdropMessage.collectAsStateWithLifecycle()
@@ -791,66 +792,7 @@ fun SettingsScreen(
                             color = chrome.muted,
                             modifier = Modifier.padding(top = 8.dp),
                         )
-                        Text(
-                            text = "NOTIFICATION BUTTONS",
-                            color = chrome.muted,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
-                        )
-                        Text(
-                            text = "RIGHT · LIKE",
-                            color = chrome.muted,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                "THUMBS_UP" to "Thumbs up",
-                                "HEART" to "Heart",
-                            ).forEach { (value, label) ->
-                                ChromeChip(
-                                    label = label,
-                                    selected = settings.ui.notificationLikeIcon == value,
-                                    onClick = { viewModel.setNotificationLikeIcon(value) },
-                                )
-                            }
-                        }
-                        Text(
-                            text = "LEFT · ACTION",
-                            color = chrome.muted,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
-                                "SHUFFLE" to "Shuffle",
-                                "REPEAT" to "Repeat",
-                                "AI_SHUFFLE" to "AI shuffle",
-                            ).forEach { (value, label) ->
-                                ChromeChip(
-                                    label = label,
-                                    selected = settings.ui.notificationLeftAction == value,
-                                    onClick = { viewModel.setNotificationLeftAction(value) },
-                                )
-                            }
-                        }
-                        Text(
-                            text = "AI shuffle orders the queue by what sounds closest to the " +
-                                "current song once Smart Library is enabled; it falls back to " +
-                                "ordinary shuffle otherwise.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.muted,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
+
                         Text(
                             text = "Buffer changes apply after the app restarts.",
                             style = MaterialTheme.typography.bodySmall,
@@ -1092,6 +1034,21 @@ fun SettingsScreen(
                             checked = settings.ui.smartOfflineBuffer,
                             onCheckedChange = viewModel::setSmartOfflineBuffer,
                         )
+                        SwitchRow(
+                            title = "Download favourites",
+                            checked = settings.ui.downloadFavorites,
+                            onCheckedChange = viewModel::setDownloadFavorites,
+                            caption = "Keeps starred songs on this phone and downloads new " +
+                                "favourites as you star them.",
+                        )
+                        if (favoriteMessage != null) {
+                            Text(
+                                text = favoriteMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.muted,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                        }
                         SliderRow(
                             title = "Image cache",
                             value = settings.cache.imageDiskMb.toFloat(),

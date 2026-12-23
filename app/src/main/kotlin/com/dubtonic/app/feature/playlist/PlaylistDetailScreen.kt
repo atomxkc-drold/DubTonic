@@ -79,6 +79,7 @@ import com.dubtonic.app.feature.detail.GlassPill
 import com.dubtonic.app.feature.detail.GlassPillText
 import com.dubtonic.app.feature.detail.MetaCard
 import com.dubtonic.app.feature.player.PlayerViewModel
+import com.dubtonic.app.ui.components.SourceIconBadge
 import com.dubtonic.app.feature.player.PlayingBars
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.ChromeTopBar
@@ -658,6 +659,8 @@ private fun PlaylistTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        SourceIconBadge(track = track, size = 20.dp)
+        Spacer(Modifier.width(4.dp))
         Box {
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
                 Icon(

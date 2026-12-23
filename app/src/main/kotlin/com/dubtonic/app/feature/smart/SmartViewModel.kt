@@ -29,6 +29,7 @@ data class SmartUiState(
     val results: List<SmartResult> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
+    val notice: String? = null,
 )
 
 /**
@@ -41,6 +42,7 @@ class SmartViewModel @Inject constructor(
     private val index: SmartIndex,
     private val connection: PlaybackConnection,
     private val urls: SubsonicUrls,
+    private val repository: com.dubtonic.app.domain.repository.MusicRepository,
 ) : ViewModel() {
 
     val status: StateFlow<SmartStatus> = index.status
@@ -83,6 +85,7 @@ class SmartViewModel @Inject constructor(
             _state.update {
                 it.copy(mode = SmartMode.MOOD, heading = mood.label, loading = true, error = null)
             }
+            ensureTracks()
             val hits = runCatching { index.mood(mood.label) }.getOrDefault(emptyList())
             _state.update { it.copy(results = map(hits), loading = false) }
         }
@@ -98,6 +101,7 @@ class SmartViewModel @Inject constructor(
                     error = null,
                 )
             }
+            ensureTracks()
             val hits = runCatching { index.moreLike(track.id) }.getOrDefault(emptyList())
             _state.update { it.copy(results = map(hits), loading = false) }
         }
@@ -159,6 +163,40 @@ class SmartViewModel @Inject constructor(
         connection.play(queue.map { it.toMediaItem(artUri(it.coverArtId)) }, start)
     }
 
+    /** Ensures the id→track map exists before hits are mapped, so the first mood works. */
+    private suspend fun ensureTracks() {
+        if (tracksById.isEmpty()) {
+            tracksById = index.tracks().associateBy { it.id }
+        }
+    }
+
+    /** Creates a playlist from the current smart results. */
+    fun saveResultsAsPlaylist(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        val tracks = _state.value.results.map { it.track }
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            val playlistId = runCatching {
+                repository.createPlaylist(
+                    com.dubtonic.app.domain.repository.PlaylistSpec(name = trimmed),
+                )
+            }.getOrNull()
+            if (playlistId == null) {
+                _state.update { it.copy(notice = "Could not create the playlist") }
+                return@launch
+            }
+            runCatching {
+                repository.addTracksToPlaylist(playlistId, tracks.map { it.id })
+            }
+            _state.update { it.copy(notice = "Saved ${tracks.size} tracks to $trimmed") }
+        }
+    }
+
+    fun clearNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
     private fun loadTracks() {
         viewModelScope.launch {
             tracksById = index.tracks().associateBy { it.id }
@@ -178,7 +216,7 @@ class SmartViewModel @Inject constructor(
         _state.update {
             it.copy(mode = SmartMode.SEARCH, heading = "", loading = true, error = null)
         }
-        if (tracksById.isEmpty()) loadTracks()
+        ensureTracks()
         val hits = runCatching { index.search(query) }
             .onFailure { error ->
                 _state.update { it.copy(error = error.message ?: "Search failed") }

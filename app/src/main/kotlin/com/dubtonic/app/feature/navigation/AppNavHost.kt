@@ -247,14 +247,14 @@ fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
                     slideInVertically(
                         initialOffsetY = { it },
                         animationSpec = spring(
-                            dampingRatio = 0.74f,
-                            stiffness = Spring.StiffnessMediumLow,
+                            dampingRatio = 0.88f,
+                            stiffness = Spring.StiffnessMedium,
                         ),
                     ) + scaleIn(
-                        initialScale = 0.94f,
+                        initialScale = 0.96f,
                         animationSpec = spring(
-                            dampingRatio = 0.74f,
-                            stiffness = Spring.StiffnessMediumLow,
+                            dampingRatio = 0.88f,
+                            stiffness = Spring.StiffnessMedium,
                         ),
                     )
                 },

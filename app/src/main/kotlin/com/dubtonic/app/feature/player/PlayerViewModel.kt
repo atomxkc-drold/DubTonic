@@ -342,6 +342,8 @@ class PlayerViewModel @Inject constructor(
 
     fun playPause() = connection.togglePlayPause()
 
+    fun dismissMiniPlayer() = connection.dismiss()
+
     fun next() = connection.next()
 
     fun previous() = connection.previous()

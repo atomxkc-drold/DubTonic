@@ -33,6 +33,7 @@ data class PlaybackQueueItem(
     val artist: String,
     val artworkUri: Uri?,
     val durationMs: Long,
+    val source: PlaybackSource = PlaybackSource.SUBSONIC,
 )
 
 data class PlaybackUiState(
@@ -149,6 +150,15 @@ class PlaybackConnection @Inject constructor(
         controller?.seekToNextMediaItem()
     }
 
+    /** Stops playback and clears the queue, used by the mini player's swipe-down. */
+    fun dismiss() {
+        val controller = controller ?: return
+        runCatching {
+            controller.stop()
+            controller.clearMediaItems()
+        }
+    }
+
     /** Restarts the current song; tapping again within the intro steps to the previous one. */
     fun previous() {
         controller?.seekToPrevious()
@@ -236,12 +246,22 @@ class PlaybackConnection @Inject constructor(
             cachedQueue = (0 until player.mediaItemCount).map { index ->
                 val item = player.getMediaItemAt(index)
                 val itemMetadata = item.mediaMetadata
+                val itemTag = itemMetadata.extras?.getString(
+                    com.dubtonic.app.core.model.MediaItemKeys.SOURCE_TYPE,
+                )
+                val itemLocal = itemTag == AudioSourceType.LOCAL.name ||
+                    item.localConfiguration?.uri?.scheme in setOf("content", "file")
                 PlaybackQueueItem(
                     mediaId = item.mediaId,
                     title = itemMetadata.title?.toString().orEmpty(),
                     artist = itemMetadata.artist?.toString().orEmpty(),
                     artworkUri = itemMetadata.artworkUri,
                     durationMs = (itemMetadata.durationMs ?: 0L).coerceAtLeast(0L),
+                    source = when {
+                        itemLocal -> PlaybackSource.LOCAL
+                        itemTag == AudioSourceType.YT_MUSIC.name -> PlaybackSource.YT_MUSIC
+                        else -> PlaybackSource.SUBSONIC
+                    },
                 )
             }
         }

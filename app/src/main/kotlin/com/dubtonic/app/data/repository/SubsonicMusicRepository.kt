@@ -1120,6 +1120,12 @@ class SubsonicMusicRepository @Inject constructor(
         // On-device files are stored under their own id, so favourite that row directly.
         else trackDao.setFavorite(trackId, favorite)
         if (canonicalId != null) canonicalLibrary.setFavorite(canonicalId, favorite)
+        // Download-favourites: a starred song is kept on the phone without a second tap.
+        if (favorite && settings.settings.value.ui.downloadFavorites) {
+            libraryScope.launch {
+                runCatching { downloadTrack(trackId) }
+            }
+        }
     }
 
     override suspend fun setRating(trackId: String, rating: Float) {
