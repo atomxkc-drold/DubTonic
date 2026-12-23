@@ -25,7 +25,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.dubtonic.app"
+        applicationId = "com.atom.DubTonic"
         minSdk = 26
         targetSdk = 36
         versionCode = 3
@@ -40,8 +40,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            isMinifyEnabled = false
         }
         release {
             isMinifyEnabled = true
