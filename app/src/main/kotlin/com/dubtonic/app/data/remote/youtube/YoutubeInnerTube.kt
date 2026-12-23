@@ -1,6 +1,7 @@
 package com.dubtonic.app.data.remote.youtube
 
 import android.util.Log
+import com.dubtonic.app.BuildConfig
 import com.dubtonic.app.core.di.NetworkModule
 import javax.inject.Inject
 import javax.inject.Named
@@ -486,7 +487,7 @@ class YoutubeInnerTube @Inject constructor(
     private companion object {
         const val TAG = "YoutubeInnerTube"
         const val ORIGIN = YoutubeCookiesStore.ORIGIN
-        const val API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8"
+        val API_KEY = BuildConfig.YOUTUBE_API_KEY
         const val WEB_CLIENT_NAME = "WEB_REMIX"
         const val WEB_CLIENT_VERSION = "1.20250101.00.00"
         const val WEB_USER_AGENT =
