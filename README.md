@@ -12,9 +12,9 @@
   <img alt="Version" src="https://img.shields.io/badge/version-1.7.1-2C39C8">
 </p>
 
-**DubTonic** is an Android music player for people whose library is spread across a Subsonic /
-Navidrome server, the files on their phone and YouTube Music. It treats all three as one
-collection: the same now playing screen, the same queue, the same search, the same storage
+**DubTonic** has mostly been made for personal use and was planned, executed, then built using ONLY a Samsung Galaxy S25. Using AntiGem & models from Ollama. Was mostly curious if it could be done and I'd say yes it absolutely can be. Without a doubt.
+
+DubTonic is an Android music player for people whose library is spread across a Subsonic/Navidrome server, the files on their phone and YouTube Music. It treats all three as one collection: the same now playing screen, the same queue, the same search, the same storage
 report.
 
 The badge is the only place the source should show.
@@ -147,8 +147,7 @@ control.
 
 ## Status
 
-`1.6.0` is an active rebuild of the Flynx idea: a music player that behaves the same whatever the
-source is. Expect rough edges around release signing and store packaging; the debug build is the
+ Expect rough edges around release signing and store packaging; the debug build is the
 supported path today. Issues and focused pull requests are welcome.
 
 ## License
