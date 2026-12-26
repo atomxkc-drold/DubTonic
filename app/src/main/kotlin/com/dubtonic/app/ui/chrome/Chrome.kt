@@ -118,6 +118,12 @@ private val LightChrome = ChromePalette(
 
 val LocalChrome = staticCompositionLocalOf { DarkChrome }
 
+/** App theme preference: SYSTEM (automatic), LIGHT or DARK. */
+val LocalThemeMode = staticCompositionLocalOf { "SYSTEM" }
+
+/** Resolved dark state for the current theme mode, readable anywhere in the UI tree. */
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
 /** How strongly extracted artwork colors tint glass surfaces. 0 is neutral charcoal. */
 val LocalTintIntensity = staticCompositionLocalOf { 1f }
 
@@ -522,7 +528,11 @@ fun ChromeTheme(
     lightBackgroundWhite: Float = 0f,
     content: @Composable () -> Unit,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = when (LocalThemeMode.current.uppercase()) {
+        "LIGHT" -> false
+        "DARK" -> true
+        else -> isSystemInDarkTheme()
+    }
     val base = if (dark) DarkChrome else LightChrome
     val titleFade = 1f - titleTransparency.coerceIn(0f, 0.9f)
     val subtitleFade = 1f - subtitleTransparency.coerceIn(0f, 0.9f)
@@ -539,6 +549,7 @@ fun ChromeTheme(
     )
     CompositionLocalProvider(
         LocalChrome provides palette,
+        LocalDarkTheme provides dark,
         LocalTintIntensity provides tintIntensity.coerceIn(0f, 1f),
         content = content,
     )

@@ -169,6 +169,8 @@ object SettingsEngine {
         q = q.finite(1.41f).coerceIn(0.1f, 10f),
     )
 
+    private val THEME_MODES = setOf("SYSTEM", "LIGHT", "DARK")
+
     private fun UiSettings.normalized(): UiSettings {
         val presets = themePresets.takeLast(24).map { it.normalized() }
         val backdrops = albumBackdrops
@@ -177,6 +179,7 @@ object SettingsEngine {
             .takeLast(MAX_SAVED_BACKDROPS)
             .map { it.normalized() }
         return copy(
+        themeMode = themeMode.uppercase().takeIf { it in THEME_MODES } ?: "SYSTEM",
         blurRadiusDp = blurRadiusDp.coerceIn(0, 100),
         glassAlpha = glassAlpha.finite(0.18f).coerceIn(0f, 1f),
         pillTransparency = pillTransparency.finite(0.35f).coerceIn(0f, 0.9f),

@@ -9,7 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.dubtonic.app.ui.chrome.LocalDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +66,7 @@ import kotlin.random.Random
 
 /** Ink that sits on a frosted surface. */
 @Composable
-fun matteInk(): Color = matteInk(isSystemInDarkTheme())
+fun matteInk(): Color = matteInk(LocalDarkTheme.current)
 
 /** Ink for an explicit light/dark frosted surface. */
 fun matteInk(dark: Boolean): Color = if (dark) {
@@ -139,7 +139,7 @@ fun MatteFrostedCard(
     shape: Shape = MatteTokens.CardLarge,
     tonalAlpha: Float = 1f,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    dark: Boolean = isSystemInDarkTheme(),
+    dark: Boolean = LocalDarkTheme.current,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val fill = MatteTokens.frostedSurface(dark)
@@ -164,7 +164,7 @@ fun MatteFrostedCard(
 fun MatteHeaderPill(
     text: String,
     modifier: Modifier = Modifier,
-    dark: Boolean = isSystemInDarkTheme(),
+    dark: Boolean = LocalDarkTheme.current,
 ) {
     val ink = matteInk(dark)
     Box(
@@ -210,7 +210,7 @@ fun MatteActionPill(
     shadowColor: Color = Color.Transparent,
     contentColor: Color = matteInk(),
     enabled: Boolean = true,
-    dark: Boolean = isSystemInDarkTheme(),
+    dark: Boolean = LocalDarkTheme.current,
 ) {
     val fillTop = MatteTokens.nestedPillTint(dark)
     val transparency = LocalPillTransparency.current
@@ -294,7 +294,7 @@ fun MatteIconPill(
     iconSize: Dp = 20.dp,
     enabled: Boolean = true,
     contentColor: Color = matteInk(),
-    dark: Boolean = isSystemInDarkTheme(),
+    dark: Boolean = LocalDarkTheme.current,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val tint = if (enabled) contentColor else contentColor.copy(alpha = 0.32f)

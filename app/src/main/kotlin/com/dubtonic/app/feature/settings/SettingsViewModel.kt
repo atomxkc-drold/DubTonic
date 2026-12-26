@@ -724,6 +724,11 @@ class SettingsViewModel @Inject constructor(
         it.copy(ui = it.ui.copy(privacyKillSwitch = enabled))
     }
 
+    /** Theme preference: SYSTEM (automatic), LIGHT or DARK. */
+    fun setThemeMode(mode: String) = update {
+        it.copy(ui = it.ui.copy(themeMode = mode.uppercase()))
+    }
+
     fun setServiceCredential(service: String, value: String) = update { current ->
         val ui = when (service) {
             "lastfm" -> current.ui.copy(lastFmApiKey = value)

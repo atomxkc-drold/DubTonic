@@ -29,7 +29,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.dubtonic.app.ui.chrome.LocalDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -557,7 +557,7 @@ private fun NewPlaylistPill(
                 if (art == null) {
                     Modifier.pillBlur()
                         .background(
-                            (if (isSystemInDarkTheme()) accent else PixelGlass)
+                            (if (LocalDarkTheme.current) accent else PixelGlass)
                                 .copy(alpha = backgroundAlpha(1f))
                                 .pillOpacity(LocalPillTransparency.current),
                         )
@@ -632,7 +632,7 @@ private fun ShelfPageHeader(
                 hint = "",
                 tint = leadTint ?: accent,
                 albumTint = leadTint,
-                dark = isSystemInDarkTheme(),
+                dark = LocalDarkTheme.current,
                 expanded = null,
                 onToggle = null,
                 shadow = false,

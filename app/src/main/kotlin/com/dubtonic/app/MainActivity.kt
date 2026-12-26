@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,8 @@ import com.dubtonic.app.feature.player.PlaybackConnection
 import com.dubtonic.app.feature.splash.LaunchMark
 import com.dubtonic.app.feature.splash.LaunchSplash
 import com.dubtonic.app.ui.chrome.ChromeTheme
+import com.dubtonic.app.ui.chrome.LocalDarkTheme
+import com.dubtonic.app.ui.chrome.LocalThemeMode
 import com.dubtonic.app.ui.theme.DubTonicTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -67,11 +70,23 @@ class MainActivity : ComponentActivity() {
             val settings by settingsRepository.settings.collectAsStateWithLifecycle()
             val ready by settingsRepository.ready.collectAsStateWithLifecycle()
             var nowPlayingVisible by rememberSaveable { mutableStateOf(false) }
-            LaunchedEffect(settings.systemBars, nowPlayingVisible) {
+            val baseDensity = LocalDensity.current
+            val uiScale = settings.ui.uiScale.coerceIn(0.80f, 1.20f)
+            val themeMode = settings.ui.themeMode.uppercase()
+            val darkTheme = when (themeMode) {
+                "LIGHT" -> false
+                "DARK" -> true
+                else -> isSystemInDarkTheme()
+            }
+            LaunchedEffect(settings.systemBars, nowPlayingVisible, darkTheme) {
                 val controller = WindowCompat.getInsetsController(
                     activityWindow,
                     activityWindow.decorView,
                 )
+                // Light mode needs dark status/navigation icons so the text stays readable
+                // over the light canvas; dark mode keeps light icons.
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
                 val navVisible = settings.systemBars.navigationBar.visibleOn(nowPlayingVisible)
                 // Hiding the nav bar with sticky-transient behaviour steals the edge swipe
                 // from Android's back gesture. Use BEHAVIOR_DEFAULT while it is hidden so
@@ -99,15 +114,15 @@ class MainActivity : ComponentActivity() {
                     requestNotificationPermissionIfNeeded()
                 }
             }
-            val baseDensity = LocalDensity.current
-            val uiScale = settings.ui.uiScale.coerceIn(0.80f, 1.20f)
             CompositionLocalProvider(
                 LocalDensity provides Density(
                     density = baseDensity.density * uiScale,
                     fontScale = baseDensity.fontScale * uiScale,
                 ),
+                LocalThemeMode provides themeMode,
+                LocalDarkTheme provides darkTheme,
             ) {
-            DubTonicTheme {
+            DubTonicTheme(darkTheme = darkTheme) {
                 ChromeTheme(
                     tintIntensity = settings.ui.tintIntensity,
                     lightBackgroundWhite = settings.ui.lightBackgroundWhite,

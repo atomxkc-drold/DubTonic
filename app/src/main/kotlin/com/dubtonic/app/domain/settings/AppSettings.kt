@@ -282,6 +282,8 @@ enum class StorageGraphStyle {
 
 @Serializable
 data class UiSettings(
+    /** SYSTEM (follow the phone), LIGHT or DARK. */
+    val themeMode: String = "SYSTEM",
     val blurRadiusDp: Int = 40,
     /** Paint the current album art, heavily blurred, behind every screen. */
     val albumArtBackground: Boolean = false,

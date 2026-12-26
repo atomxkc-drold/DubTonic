@@ -9,7 +9,7 @@
   <img alt="Media3" src="https://img.shields.io/badge/Media3-ExoPlayer-FF8A1E">
   <a href="https://github.com/atomxkc-drold/DubTonic/actions/workflows/android.yml"><img alt="Android CI" src="https://github.com/atomxkc-drold/DubTonic/actions/workflows/android.yml/badge.svg"></a>
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg">
-  <img alt="Version" src="https://img.shields.io/badge/version-1.6.0-2C39C8">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.7.0-2C39C8">
 </p>
 
 **DubTonic** is an Android music player for people whose library is spread across a Subsonic /
@@ -81,17 +81,18 @@ Light and dark are the same design on a different canvas.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screens/home-dark-green.jpg" width="240"><br><sub>Home · dark · green</sub></td>
-    <td align="center"><img src="docs/screens/home-dark-amber.jpg" width="240"><br><sub>Home · dark · amber</sub></td>
-    <td align="center"><img src="docs/screens/home-dark-olive.jpg" width="240"><br><sub>Home · dark · olive</sub></td>
-  </tr>
-  <tr>
     <td align="center"><img src="docs/screens/now-playing-dark.jpg" width="240"><br><sub>Now Playing · dark</sub></td>
     <td align="center"><img src="docs/screens/now-playing-light.jpg" width="240"><br><sub>Now Playing · light</sub></td>
-    <td align="center"><img src="docs/screens/home-light-storage.jpg" width="240"><br><sub>Home · light · storage</sub></td>
+    <td align="center"><img src="docs/screens/home-storage.jpg" width="240"><br><sub>Home · storage & sources</sub></td>
   </tr>
   <tr>
-    <td align="center" colspan="3"><img src="docs/screens/home-light-top10.jpg" width="240"><br><sub>Home · light · Top 10</sub></td>
+    <td align="center"><img src="docs/screens/library-local.jpg" width="240"><br><sub>Library · local files</sub></td>
+    <td align="center"><img src="docs/screens/library-songs.jpg" width="240"><br><sub>Library · songs</sub></td>
+    <td align="center"><img src="docs/screens/youtube-home.jpg" width="240"><br><sub>YouTube Music · home</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screens/youtube-new.jpg" width="240"><br><sub>YouTube Music · new music</sub></td>
+    <td align="center" colspan="2"><img src="docs/screens/home-shelves.jpg" width="240"><br><sub>Home · shelves &amp; featured artists</sub></td>
   </tr>
 </table>
 

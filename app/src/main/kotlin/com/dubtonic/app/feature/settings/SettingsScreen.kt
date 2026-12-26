@@ -130,7 +130,10 @@ import com.dubtonic.app.ui.theme.PillShape
 import com.dubtonic.app.ui.theme.SpringSpecs
 import com.dubtonic.app.ui.theme.statusBad
 import com.dubtonic.app.ui.theme.statusGood
+import com.dubtonic.app.ui.icons.ThemeIcons
 import com.dubtonic.app.ui.icons.YtMusicMark
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.dubtonic.app.feature.youtube.DownloadAppsDialog
 import com.dubtonic.app.feature.youtube.YoutubeCookiesDialog
 import com.dubtonic.app.feature.youtube.YoutubeSignInScreen
@@ -271,6 +274,12 @@ fun SettingsScreen(
                                 onBack = onBack,
                                 username = identity.title.ifBlank {
                                     state.server.username.takeIf { it.isNotBlank() }
+                                },
+                                action = {
+                                    ThemeModeSwitch(
+                                        current = settings.ui.themeMode,
+                                        onSelect = viewModel::setThemeMode,
+                                    )
                                 },
                             )
                         }
@@ -1888,6 +1897,12 @@ fun SettingsScreen(
                             state.server.username.takeIf { it.isNotBlank() }
                         },
                         modifier = Modifier.padding(horizontal = 20.dp),
+                        action = {
+                            ThemeModeSwitch(
+                                current = settings.ui.themeMode,
+                                onSelect = viewModel::setThemeMode,
+                            )
+                        },
                     )
                 }
             }
@@ -1895,6 +1910,64 @@ fun SettingsScreen(
     }
 }
 
+
+/**
+ * Theme mode pill in the Settings header, styled like the reference toggle rows: the mode
+ * label sits on the left and the sun / moon / automatic glyph sits inside a bright blue
+ * capsule on the right. Each tap cycles Light Mode -> Dark Mode -> Automatic and applies it.
+ */
+@Composable
+private fun ThemeModeSwitch(
+    current: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val chrome = LocalChrome.current
+    val selected = current.uppercase().takeIf { it == "LIGHT" || it == "DARK" } ?: "SYSTEM"
+    val capsuleBlue = Color(0xFF1E7BFF)
+    val modes = listOf(
+        Triple("LIGHT", "Light Mode", ThemeIcons.Sun),
+        Triple("DARK", "Dark Mode", ThemeIcons.Moon),
+        Triple("SYSTEM", "Automatic", ThemeIcons.Auto),
+    )
+    val index = modes.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val (_, label, icon) = modes[index]
+    val next = modes[(index + 1) % modes.size].first
+
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(chrome.ink.copy(alpha = 0.10f))
+            .clickable { onSelect(next) }
+            .semantics { contentDescription = "Theme mode: $label. Tap to change." }
+            .padding(start = 14.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = label,
+            color = chrome.ink,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier
+                .height(28.dp)
+                .clip(CircleShape)
+                .background(capsuleBlue)
+                .padding(horizontal = 13.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
 
 /** Custom library title and image. Blank title and no image fall back to the server's values. */
 @Composable

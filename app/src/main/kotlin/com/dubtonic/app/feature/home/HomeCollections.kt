@@ -66,7 +66,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.dubtonic.app.ui.chrome.LocalDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1780,7 +1780,7 @@ internal fun CollectionSegment(
     countLabel: String? = null,
     leading: (@Composable () -> Unit)? = null,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalDarkTheme.current
     val chip = chipColors(tint, dark, transparency = LocalPillTransparency.current)
     Column(
         modifier = modifier

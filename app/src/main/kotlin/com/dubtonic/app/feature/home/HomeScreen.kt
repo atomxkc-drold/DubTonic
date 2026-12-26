@@ -12,7 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import com.dubtonic.app.ui.chrome.LocalDarkTheme
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -171,7 +171,7 @@ fun HomeScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val dark = isSystemInDarkTheme()
+    val dark = LocalDarkTheme.current
     val mood = remember(clock.hour) { dayMood(clock.hour) }
     val aurora = remember(colors, mood, ui.reducedMotion) {
         auroraFor(colors.primary, colors.secondary, mood, ui.reducedMotion)
