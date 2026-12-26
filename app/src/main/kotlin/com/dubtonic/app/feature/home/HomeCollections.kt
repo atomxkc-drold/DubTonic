@@ -1,5 +1,6 @@
 package com.dubtonic.app.feature.home
 
+import com.dubtonic.app.feature.hints.hintAnchor
 import com.dubtonic.app.feature.player.BluetoothMark
 import com.dubtonic.app.feature.player.CodecMark
 import com.dubtonic.app.feature.player.LdacMark
@@ -112,6 +113,7 @@ import com.dubtonic.app.ui.chrome.LocalShadowScale
 import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.PillInk
 import com.dubtonic.app.ui.chrome.matteShadow
+import com.dubtonic.app.ui.motion.LocalScrollActivity
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.icons.UsbMark
 import com.dubtonic.app.ui.icons.YtMusicMark
@@ -167,7 +169,7 @@ internal fun LazyRowForLenses(
             horizontal = 6.dp * shadowScale + 2.dp,
         ),
     ) {
-        items(TimeMachineLens.entries.toList()) { lens ->
+        items(TimeMachineLens.entries.toList(), key = { it.name }) { lens ->
             val active = lens == selected
             val art = com.dubtonic.app.ui.chrome.LocalPlayingArtwork.current
             Box(
@@ -319,11 +321,17 @@ internal fun CollectionCard(
             .clip(shape)
             .frostedSurface(
                 shape = shape,
-                tint = if (ink.luminance() > 0.5f) {
+                tint = (if (ink.luminance() > 0.5f) {
                     CharcoalGlass.copy(alpha = 0.84f)
                 } else {
                     PixelGlass.copy(alpha = 0.92f)
-                },
+                }).pillOpacity(
+                    if (com.dubtonic.app.ui.chrome.LocalCustomBackgroundActive.current) {
+                        LocalPillTransparency.current
+                    } else {
+                        0f
+                    },
+                ),
                 dark = ink.luminance() > 0.5f,
                 borderAlpha = 0f,
             )
@@ -527,7 +535,7 @@ internal fun CollectionCard(
                 labelColor = localSegmentInk,
                 countColor = localSegmentInk.copy(alpha = 0.72f),
                 shape = ChipShape,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).hintAnchor("home.local"),
                 onClick = onOpenLocalLibrary,
             )
             if (showYoutube) {
@@ -540,7 +548,7 @@ internal fun CollectionCard(
                     labelColor = Color.White,
                     countColor = Color.White.copy(alpha = 0.82f),
                     shape = ChipShape,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).hintAnchor("home.youtube"),
                     leading = { YtMusicMark(size = 12.dp) },
                     onClick = onOpenYoutube,
                 )
@@ -553,7 +561,7 @@ internal fun CollectionCard(
                 labelColor = Color.Black,
                 countColor = Color.Black.copy(alpha = 0.72f),
                 shape = ChipShape,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).hintAnchor("home.server"),
                 onClick = onOpenLibrary,
             )
         }
@@ -1651,7 +1659,10 @@ private fun StorageStyleMenu(
     val chrome = LocalChrome.current
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(26.dp)) {
+        IconButton(
+            onClick = { open = true },
+            modifier = Modifier.size(26.dp).hintAnchor("home.storage"),
+        ) {
             Icon(
                 imageVector = Icons.Filled.Settings,
                 contentDescription = "Storage graph style",
@@ -2067,7 +2078,9 @@ internal fun TopRatedList(
             // The title keeps the cover's colour; the artist line is a plain subtitle pill
             // now, so the row stays readable instead of stacking two tinted capsules.
             var tint by remember(track.id) { mutableStateOf(accent) }
+            val scrollActivity = LocalScrollActivity.current
             LaunchedEffect(track.coverArtId) {
+                scrollActivity.awaitIdle()
                 tint = runCatching { colorFor(artworkFor(track)) }.getOrDefault(accent)
             }
             val titleFill = tint.copy(alpha = 0.26f)

@@ -7,6 +7,7 @@ import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -48,98 +49,219 @@ class YoutubeInnerTube @Inject constructor(
     @Volatile
     private var visitor: String? = cookies.visitorData()
 
+    private data class CacheEntry(val value: Any, val atMs: Long)
+
+    // Short-lived in-memory response cache so reopening Home/Explore/Library or revisiting a
+    // playlist is instant instead of repeating a multi-hundred-KB InnerTube request.
+    private val cacheLock = Any()
+    private val cache = object : LinkedHashMap<String, CacheEntry>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?): Boolean =
+            size > 64
+    }
+
+    fun clearCache() = synchronized(cacheLock) { cache.clear() }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> cached(key: String, ttlMs: Long, force: Boolean = false): T? =
+        synchronized(cacheLock) {
+            if (force) return@synchronized null
+            val entry = cache[key] ?: return@synchronized null
+            if (System.currentTimeMillis() - entry.atMs < ttlMs) {
+                entry.value as T
+            } else {
+                cache.remove(key)
+                null
+            }
+        }
+
+    private fun putCache(key: String, value: Any) {
+        synchronized(cacheLock) {
+            cache[key] = CacheEntry(value, System.currentTimeMillis())
+        }
+    }
+
+    /** Cached visitor only: web requests must never wait on the extra homepage fetch. */
+    private fun cachedVisitor(): String =
+        visitor?.takeIf { it.isNotBlank() } ?: cookies.visitorData().orEmpty()
+
     fun isConnected(): Boolean = cookies.hasSession()
 
     /**
      * Validates a pasted cookie set and returns the account name Google reports. The
      * caller uses this to pick the right profile when a paste contains more than one.
      */
-    suspend fun validate(rawCookies: String): String? {
+    suspend fun validate(rawCookies: String): YoutubeAccount? {
         val header = cookies.cookieCandidates(rawCookies).firstOrNull() ?: return null
-        val auth = authorizationFor(header) ?: return null
+        val auth = cookies.authorizationFor(header) ?: return null
         val response = post(
             endpoint = "account/account_menu",
             body = buildJsonObject {
-                put("context", webContext(null))
+                put("context", webContext(cachedVisitor()))
             },
             cookieHeader = header,
             authorization = auth,
             requireAuth = false,
         ) ?: return null
-        return accountNameOf(response)
+        return accountProfileOf(response)
     }
 
-    suspend fun accountName(): String? {
+    suspend fun accountProfile(force: Boolean = false): YoutubeAccount? {
+        cached<YoutubeAccount>("account", 5 * 60_000L, force)?.let { return it }
         val header = cookies.cookieHeader() ?: return null
         val auth = cookies.authorization() ?: return null
         val response = post(
             endpoint = "account/account_menu",
             body = buildJsonObject {
-                put("context", webContext(visitor()))
+                put("context", webContext(cachedVisitor()))
             },
             cookieHeader = header,
             authorization = auth,
             requireAuth = false,
         ) ?: return null
-        return accountNameOf(response)
+        val profile = accountProfileOf(response) ?: return null
+        putCache("account", profile)
+        return profile
     }
 
-    /** Songs only. The params value is YT Music's "Songs" filter. */
-    suspend fun searchSongs(query: String, limit: Int = 40): List<YoutubeTrack> {
+    /**
+     * Songs only. The params value is YT Music's "Songs" filter. Search is allowed without
+     * a session: signed-in cookies personalise it, but signed-out users still get results.
+     */
+    suspend fun searchSongs(query: String, limit: Int = 40, force: Boolean = false): List<YoutubeTrack> {
+        val key = "search:${query.trim().lowercase()}:$limit"
+        cached<List<YoutubeTrack>>(key, 2 * 60_000L, force)?.let { return it }
         val header = cookies.cookieHeader()
         val response = post(
             endpoint = "search",
             body = buildJsonObject {
-                put("context", webContext(visitor()))
+                put("context", webContext(cachedVisitor()))
                 put("query", query)
                 put("params", SEARCH_SONGS_PARAMS)
             },
             cookieHeader = header,
-            authorization = header?.let(::authorizationFor),
+            authorization = header?.let(cookies::authorizationFor),
+            requireAuth = false,
         ) ?: return emptyList()
-        return response.collectTracks().distinctBy { it.videoId }.take(limit)
+        val tracks = response.collectTracks().distinctBy { it.videoId }.take(limit)
+        if (tracks.isNotEmpty()) putCache(key, tracks)
+        return tracks
+    }
+
+    /** YouTube Music's public home shelves (works signed out; cookies personalise them). */
+    suspend fun home(force: Boolean = false): List<YoutubeShelf> {
+        cached<List<YoutubeShelf>>("home", 4 * 60_000L, force)?.let { return it }
+        val header = cookies.cookieHeader()
+        val response = post(
+            endpoint = "browse",
+            body = buildJsonObject {
+                put("context", webContext(cachedVisitor()))
+                put("browseId", HOME_LANDING)
+            },
+            cookieHeader = header,
+            authorization = header?.let(cookies::authorizationFor),
+            requireAuth = false,
+        ) ?: return cached<List<YoutubeShelf>>("home", Long.MAX_VALUE) ?: emptyList()
+        val shelves = response.collectShelves()
+        if (shelves.isNotEmpty()) putCache("home", shelves)
+        return shelves
+    }
+
+    /** Explore: new releases, trending tracks, charts and the Moods & genres tiles. */
+    suspend fun explore(force: Boolean = false): YoutubeExplore {
+        cached<YoutubeExplore>("explore", 5 * 60_000L, force)?.let { return it }
+        val header = cookies.cookieHeader()
+        val response = post(
+            endpoint = "browse",
+            body = buildJsonObject {
+                put("context", webContext(cachedVisitor()))
+                put("browseId", EXPLORE_LANDING)
+            },
+            cookieHeader = header,
+            authorization = header?.let(cookies::authorizationFor),
+            requireAuth = false,
+        ) ?: return cached<YoutubeExplore>("explore", Long.MAX_VALUE) ?: YoutubeExplore()
+        val explore = YoutubeExplore(
+            shelves = response.collectShelves(),
+            moods = response.collectMoods(),
+        )
+        if (explore.shelves.isNotEmpty() || explore.moods.isNotEmpty()) {
+            putCache("explore", explore)
+        }
+        return explore
+    }
+
+    /** Playlists inside one mood/genre category. */
+    suspend fun moodPlaylists(mood: YoutubeMood, force: Boolean = false): List<YoutubePlaylist> {
+        val key = "mood:${mood.browseId}:${mood.params}"
+        cached<List<YoutubePlaylist>>(key, 10 * 60_000L, force)?.let { return it }
+        val header = cookies.cookieHeader()
+        val response = post(
+            endpoint = "browse",
+            body = buildJsonObject {
+                put("context", webContext(cachedVisitor()))
+                put("browseId", mood.browseId)
+                put("params", mood.params)
+            },
+            cookieHeader = header,
+            authorization = header?.let(cookies::authorizationFor),
+            requireAuth = false,
+        ) ?: return cached<List<YoutubePlaylist>>(key, Long.MAX_VALUE) ?: emptyList()
+        val playlists = response.collectTwoRowPlaylists().distinctBy { it.browseId }
+        if (playlists.isNotEmpty()) putCache(key, playlists)
+        return playlists
     }
 
     /** The signed-in user's playlists, albums and auto playlists. */
-    suspend fun library(): List<YoutubePlaylist> {
+    suspend fun library(force: Boolean = false): List<YoutubePlaylist> {
+        cached<List<YoutubePlaylist>>("library", 2 * 60_000L, force)?.let { return it }
         val header = cookies.cookieHeader() ?: return emptyList()
         val response = post(
             endpoint = "browse",
             body = buildJsonObject {
-                put("context", webContext(visitor()))
+                put("context", webContext(cachedVisitor()))
                 put("browseId", LIBRARY_LANDING)
             },
             cookieHeader = header,
-            authorization = authorizationFor(header),
-        ) ?: return emptyList()
+            authorization = cookies.authorizationFor(header),
+        ) ?: return cached<List<YoutubePlaylist>>("library", Long.MAX_VALUE) ?: emptyList()
         val found = LinkedHashMap<String, YoutubePlaylist>()
         response.collectTwoRowPlaylists().forEach { playlist ->
             found.putIfAbsent(playlist.browseId, playlist)
         }
         // "Liked Music" first, then the user's own playlists, then albums/episodes.
-        return found.values.sortedWith(
+        val sorted = found.values.sortedWith(
             compareByDescending<YoutubePlaylist> { it.browseId == LIKED_MUSIC }
                 .thenByDescending { it.browseId.startsWith("VLPL") }
                 .thenBy { it.title.lowercase() },
         )
+        if (sorted.isNotEmpty()) putCache("library", sorted)
+        return sorted
     }
 
-    suspend fun playlistTracks(browseId: String, limit: Int = 300): List<YoutubeTrack> {
-        val header = cookies.cookieHeader() ?: return emptyList()
+    suspend fun playlistTracks(
+        browseId: String,
+        limit: Int = 300,
+        force: Boolean = false,
+    ): List<YoutubeTrack> {
         val id = when {
             browseId.startsWith("VL") || browseId.startsWith("MPRE") -> browseId
             else -> "VL$browseId"
         }
+        val key = "playlist:$id:$limit"
+        cached<List<YoutubeTrack>>(key, 6 * 60_000L, force)?.let { return it }
+        val header = cookies.cookieHeader() ?: return emptyList()
         val response = post(
             endpoint = "browse",
             body = buildJsonObject {
-                put("context", webContext(visitor()))
+                put("context", webContext(cachedVisitor()))
                 put("browseId", id)
             },
             cookieHeader = header,
-            authorization = authorizationFor(header),
-        ) ?: return emptyList()
-        return response.collectTracks().distinctBy { it.videoId }.take(limit)
+            authorization = cookies.authorizationFor(header),
+        ) ?: return cached<List<YoutubeTrack>>(key, Long.MAX_VALUE) ?: emptyList()
+        val tracks = response.collectTracks().distinctBy { it.videoId }.take(limit)
+        if (tracks.isNotEmpty()) putCache(key, tracks)
+        return tracks
     }
 
     /**
@@ -199,7 +321,7 @@ class YoutubeInnerTube @Inject constructor(
         clientVersion: String = WEB_CLIENT_VERSION,
         userAgent: String = WEB_USER_AGENT,
     ): JsonObject? = withContext(Dispatchers.IO) {
-        val activeCookies = cookieHeader ?: cookies.cookieHeader().takeIf { useStoredCookies }
+        val activeCookies = cookieHeader ?: if (useStoredCookies) cookies.cookieHeader() else null
         if (requireAuth && activeCookies == null) return@withContext null
         val request = Request.Builder()
             .url("$ORIGIN/youtubei/v1/$endpoint?key=$API_KEY&prettyPrint=false")
@@ -215,21 +337,40 @@ class YoutubeInnerTube @Inject constructor(
             .header("User-Agent", userAgent)
             .apply {
                 activeCookies?.let { header("Cookie", it) }
-                (authorization ?: activeCookies?.let(::authorizationFor))?.let {
+                (authorization ?: activeCookies?.let(cookies::authorizationFor))?.let {
                     header("Authorization", it)
                 }
-                visitor?.takeIf { it.isNotBlank() }?.let { header("X-Goog-Visitor-Id", it) }
+                cachedVisitor().takeIf { it.isNotBlank() }?.let {
+                    header("X-Goog-Visitor-Id", it)
+                }
             }
             .build()
-        runCatching { client.newCall(request).execute() }
-            .onFailure { Log.w(TAG, "InnerTube $endpoint failed: ${it.javaClass.simpleName}") }
-            .getOrNull()
-            ?.use { response ->
-                val text = response.body.string()
-                if (!response.isSuccessful) {
+
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            val result = runCatching { client.newCall(request).execute() }
+            val response = result.getOrNull()
+            if (response == null) {
+                lastError = result.exceptionOrNull()
+                if (attempt == 0) {
+                    delay(180)
+                    continue
+                }
+                Log.w(TAG, "InnerTube $endpoint failed: ${lastError?.javaClass?.simpleName}")
+                return@withContext null
+            }
+            val code = response.code
+            if ((code == 429 || code >= 500) && attempt == 0) {
+                response.close()
+                delay(250)
+                continue
+            }
+            return@withContext response.use { http ->
+                val text = http.body.string()
+                if (!http.isSuccessful) {
                     Log.w(
                         TAG,
-                        "InnerTube $endpoint HTTP ${response.code}: ${text.take(180)}",
+                        "InnerTube $endpoint HTTP ${http.code}: ${text.take(180)}",
                     )
                     return@use null
                 }
@@ -237,6 +378,8 @@ class YoutubeInnerTube @Inject constructor(
                     .onFailure { Log.w(TAG, "InnerTube $endpoint JSON invalid") }
                     .getOrNull()
             }
+        }
+        null
     }
 
     private fun invalidateVisitor() {
@@ -304,12 +447,16 @@ class YoutubeInnerTube @Inject constructor(
 
     // ---------------------------------------------------------------- parsing
 
-    private fun accountNameOf(response: JsonObject): String? {
+    private fun accountProfileOf(response: JsonObject): YoutubeAccount? {
         val header = response.findAll("activeAccountHeaderRenderer").firstOrNull() ?: return null
-        val runs = header.obj("accountName")?.arr("runs") ?: return null
-        return runs.joinToString("") { it.str("text").orEmpty() }
-            .trim()
-            .takeIf { it.isNotEmpty() }
+        val name = header.obj("accountName")?.rendererText()?.takeIf { it.isNotBlank() }
+            ?: return null
+        val avatar = header.obj("accountPhoto")
+            ?.arr("thumbnails")
+            ?.mapNotNull { it.str("url") }
+            ?.lastOrNull()
+            ?.takeIf { it.isNotBlank() }
+        return YoutubeAccount(name = name, avatarUrl = avatar)
     }
 
     private fun JsonObject.collectTracks(): List<YoutubeTrack> =
@@ -317,6 +464,70 @@ class YoutubeInnerTube @Inject constructor(
 
     private fun JsonObject.collectTwoRowPlaylists(): List<YoutubePlaylist> =
         findAll("musicTwoRowItemRenderer").mapNotNull(::parsePlaylist)
+
+    private fun JsonObject.collectShelves(): List<YoutubeShelf> {
+        val shelves = mutableListOf<YoutubeShelf>()
+        val seenTitles = mutableSetOf<String>()
+
+        fun parseItems(items: JsonArray?): Pair<List<YoutubeTrack>, List<YoutubePlaylist>> {
+            val tracks = mutableListOf<YoutubeTrack>()
+            val playlists = mutableListOf<YoutubePlaylist>()
+            items?.forEach { element ->
+                val objectItem = element as? JsonObject ?: return@forEach
+                objectItem.obj("musicTwoRowItemRenderer")?.let(::parsePlaylist)?.let(playlists::add)
+                objectItem.obj("musicResponsiveListItemRenderer")?.let(::parseTrack)?.let(tracks::add)
+            }
+            return tracks.distinctBy { it.videoId } to playlists.distinctBy { it.browseId }
+        }
+
+        findAll("musicCarouselShelfRenderer").forEach { shelf ->
+            val title = shelf.obj("header")
+                ?.obj("musicCarouselShelfBasicHeaderRenderer")
+                ?.obj("title")
+                ?.rendererText()
+                .orEmpty()
+            if (title.isBlank() || title in seenTitles) return@forEach
+            val (tracks, playlists) = parseItems(shelf.arr("contents"))
+            if (tracks.isEmpty() && playlists.isEmpty()) return@forEach
+            seenTitles += title
+            shelves += YoutubeShelf(title = title, tracks = tracks, playlists = playlists)
+        }
+
+        findAll("musicShelfRenderer").forEach { shelf ->
+            val title = shelf.obj("title")?.rendererText().orEmpty()
+            if (title.isBlank() || title in seenTitles) return@forEach
+            val (tracks, playlists) = parseItems(shelf.arr("contents"))
+            if (tracks.isEmpty() && playlists.isEmpty()) return@forEach
+            seenTitles += title
+            shelves += YoutubeShelf(title = title, tracks = tracks, playlists = playlists)
+        }
+
+        return shelves
+    }
+
+    private fun JsonObject.collectMoods(): List<YoutubeMood> {
+        val found = LinkedHashMap<String, YoutubeMood>()
+        findAll("musicNavigationButtonRenderer").forEach { button ->
+            val title = button.obj("buttonText")?.rendererText().orEmpty()
+            val endpoint = button.obj("clickCommand")?.obj("browseEndpoint") ?: return@forEach
+            val browseId = endpoint.str("browseId")?.takeIf { it.isNotBlank() } ?: return@forEach
+            val params = endpoint.str("params")?.takeIf { it.isNotBlank() } ?: return@forEach
+            if (title.isBlank()) return@forEach
+            found.putIfAbsent(title.lowercase(), YoutubeMood(title, browseId, params))
+        }
+        return found.values.toList()
+    }
+
+    private fun JsonElement.rendererText(): String {
+        val obj = this as? JsonObject ?: return ""
+        obj.arr("runs")?.let { runs ->
+            val joined = runs.joinToString("") { it.str("text").orEmpty() }.trim()
+            if (joined.isNotBlank()) return joined
+        }
+        obj.str("simpleText")?.let { if (it.isNotBlank()) return it.trim() }
+        obj.str("text")?.let { if (it.isNotBlank()) return it.trim() }
+        return ""
+    }
 
     private fun parseTrack(renderer: JsonObject): YoutubeTrack? {
         val videoId = renderer.findAll("watchEndpoint").firstOrNull()
@@ -391,6 +602,9 @@ class YoutubeInnerTube @Inject constructor(
             ?.groupValues
             ?.getOrNull(1)
             ?.toIntOrNull()
+            ?: if (Regex("\\bno\\s+(?:tracks?|songs?)\\b", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(subtitle)
+            ) 0 else null
         return YoutubePlaylist(
             browseId = browseId,
             title = title,
@@ -448,19 +662,6 @@ class YoutubeInnerTube @Inject constructor(
         ?.obj("browseEndpointContextMusicConfig")
         ?.str("pageType")
 
-    private fun authorizationFor(cookieHeader: String): String? {
-        val sapisid = cookieHeader.split("; ")
-            .firstOrNull { it.startsWith("SAPISID=") }
-            ?.substringAfter('=')
-            ?.takeIf { it.isNotBlank() }
-            ?: return null
-        val timestamp = System.currentTimeMillis() / 1000L
-        val digest = java.security.MessageDigest.getInstance("SHA-1")
-            .digest("$timestamp $sapisid $ORIGIN".toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return "SAPISIDHASH ${timestamp}_$digest"
-    }
-
     private fun parseDurationMs(text: String): Long {
         val parts = text.split(':').mapNotNull { it.toLongOrNull() }
         return when (parts.size) {
@@ -495,6 +696,8 @@ class YoutubeInnerTube @Inject constructor(
                 "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val SEARCH_SONGS_PARAMS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
         const val LIBRARY_LANDING = "FEmusic_library_landing"
+        const val HOME_LANDING = "FEmusic_home"
+        const val EXPLORE_LANDING = "FEmusic_explore"
         const val LIKED_MUSIC = "VLLM"
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         val VISITOR_PATTERN = Regex("\"visitorData\":\"([^\"]+)\"")

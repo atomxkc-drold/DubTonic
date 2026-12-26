@@ -44,7 +44,7 @@ fun buildVibeStacks(
     // stack, so the rail can no longer show an "Undated" title.
     tracks.distinctBy { it.canonicalId ?: it.id }.shuffled(Random(seed)).forEach { track ->
         val decade = decadeOf(track.year) ?: return@forEach
-        val key = decade to normalizeGenre(track.genre)
+        val key = decade to normalizeGenre(track.primaryGenre)
         groups.getOrPut(key) { mutableListOf() } += track
     }
 

@@ -83,13 +83,26 @@ class AppImageLoader @Inject constructor(
             ?.image
             ?.toBitmap()
 
-    fun preload(uri: Uri?) {
+    private val recentPreloads = ArrayDeque<String>()
+    private val preloadLock = Any()
+
+    fun preload(uri: Uri?, size: Int = 512) {
         if (uri == null) return
+        val key = "$size|$uri"
+        synchronized(preloadLock) {
+            if (key in recentPreloads) return
+            recentPreloads.addLast(key)
+            if (recentPreloads.size > MAX_RECENT_PRELOADS) recentPreloads.removeFirst()
+        }
         loader.enqueue(
             ImageRequest.Builder(context)
                 .data(uri)
-                .size(512)
+                .size(size)
                 .build()
         )
+    }
+
+    private companion object {
+        const val MAX_RECENT_PRELOADS = 64
     }
 }

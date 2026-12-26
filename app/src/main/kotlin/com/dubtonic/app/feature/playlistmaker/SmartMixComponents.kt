@@ -158,8 +158,10 @@ fun SmartRule.summary(): String {
         SmartOperator.BETWEEN -> "between"
     }
     val value = when (operator) {
-        SmartOperator.BETWEEN -> "$value–${valueTo.orEmpty()}"
-        SmartOperator.REGEX -> "/$value/"
+        SmartOperator.BETWEEN -> "${value.ifBlank { "…" }}–${
+            valueTo.orEmpty().ifBlank { "…" }
+        }"
+        SmartOperator.REGEX -> "/${value.ifBlank { "…" }}/"
         else -> value.ifBlank { "…" }
     }
     return "${field.label} $op $value"
@@ -233,9 +235,7 @@ fun RuleGroupCard(
 ) {
     val chrome = LocalChrome.current
     ChromePanel(
-        modifier = modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
     ) {
         Row(

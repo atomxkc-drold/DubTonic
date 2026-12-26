@@ -1,5 +1,7 @@
 package com.dubtonic.app.feature.playlist
 
+import androidx.activity.compose.BackHandler
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,7 @@ fun NewPlaylistScreen(
     onCreated: (String) -> Unit,
     viewModel: NewPlaylistViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val chrome = LocalChrome.current
     val genres by viewModel.genres.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()

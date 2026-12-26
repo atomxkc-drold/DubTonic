@@ -16,14 +16,19 @@ import kotlin.math.pow
  *
  * Deliberately not a singleton: every player build gets its own instance, because Media3
  * binds an AudioProcessor to a single audio sink.
+ *
+ * Settings updates arrive from the main thread, but every coefficient swap and filter-state
+ * reset happens on the audio thread at the start of the next buffer. Touching the biquads
+ * from two threads at once was the source of glitches while dragging bands.
  */
 @UnstableApi
 class ParametricEqProcessor : BaseAudioProcessor() {
 
     @Volatile
-    private var settings = EqualizerSettings()
+    private var requestedSettings = EqualizerSettings()
 
-    @Volatile
+    /** Audio-thread copy; only read and written inside [onConfigure]/[queueInput]. */
+    private var appliedSettings = EqualizerSettings()
     private var filters: Array<Array<Biquad>> = emptyArray()
     private var channelCount = 2
     private var sampleRate = 44_100
@@ -31,8 +36,7 @@ class ParametricEqProcessor : BaseAudioProcessor() {
     private var preamp = 1f
 
     fun update(newSettings: EqualizerSettings) {
-        settings = newSettings
-        if (isActive) rebuildFilters()
+        requestedSettings = newSettings
     }
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
@@ -44,6 +48,7 @@ class ParametricEqProcessor : BaseAudioProcessor() {
         channelCount = inputAudioFormat.channelCount
         encoding = inputAudioFormat.encoding
         sampleRate = inputAudioFormat.sampleRate
+        appliedSettings = requestedSettings
         rebuildFilters(sampleRate)
         return inputAudioFormat
     }
@@ -64,13 +69,27 @@ class ParametricEqProcessor : BaseAudioProcessor() {
         // the sink discard the whole frame, so the track plays silently.
         output.flip()
 
-        val currentSettings = settings
-        if (!currentSettings.enabled || filters.isEmpty()) return
+        applyPendingSettings()
+        if (!appliedSettings.enabled || filters.isEmpty()) return
 
         // Absolute indexing in both passes: the position stays 0 and the limit at byteCount.
         when (encoding) {
             C.ENCODING_PCM_FLOAT -> processFloat(output, byteCount)
             else -> processShort(output, byteCount)
+        }
+    }
+
+    private fun applyPendingSettings() {
+        val requested = requestedSettings
+        val previous = appliedSettings
+        if (requested == previous) return
+        appliedSettings = requested
+        if (requested.bands != previous.bands || requested.preampDb != previous.preampDb) {
+            rebuildFilters(sampleRate)
+        } else if (requested.enabled && !previous.enabled) {
+            // Re-enabling resumes from clean filter state; disabling keeps coefficients
+            // cached for a cheap toggle back on without rebuilding everything.
+            filters.forEach { band -> band.forEach(Biquad::reset) }
         }
     }
 
@@ -105,9 +124,9 @@ class ParametricEqProcessor : BaseAudioProcessor() {
     }
 
     private fun rebuildFilters(sampleRate: Int = this.sampleRate) {
-        preamp = (10f.pow(settings.preampDb / 20f))
+        preamp = (10f.pow(appliedSettings.preampDb / 20f))
             .takeIf { it.isFinite() }?.coerceIn(0f, 4f) ?: 1f
-        val bands = settings.bands.take(16)
+        val bands = appliedSettings.bands.take(16)
         filters = Array(bands.size) { bandIndex ->
             Array(channelCount) {
                 Biquad.create(bands[bandIndex], sampleRate)

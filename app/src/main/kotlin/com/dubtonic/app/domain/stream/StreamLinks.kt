@@ -21,6 +21,20 @@ enum class StreamDestination(val label: String, val searchSuffix: String) {
     PLAYLISTS("Playlists", "playlist"),
 }
 
+/** Kind of user-added artist link: an installed app or a custom web service. */
+@Serializable
+enum class CustomStreamKind { APP, WEB }
+
+/** One user-added artist link. APP stores a package name; WEB stores a URL template. */
+@Serializable
+data class CustomStreamLink(
+    val id: String,
+    val label: String,
+    val kind: CustomStreamKind,
+    val target: String,
+    val iconPath: String? = null,
+)
+
 /**
  * Search links built from the artist name. Services do not share artist ids, so each link
  * lands on that service's search for the artist, narrowed by the destination.
@@ -34,5 +48,19 @@ fun streamUrl(platform: StreamPlatform, destination: StreamDestination, artist: 
         StreamPlatform.DEEZER -> "https://www.deezer.com/search/$encoded"
         StreamPlatform.YOUTUBE_MUSIC -> "https://music.youtube.com/search?q=$encoded"
         StreamPlatform.AMAZON_MUSIC -> "https://music.amazon.com/search/$encoded"
+    }
+}
+
+/**
+ * Builds a custom link URL. `{artist}` is replaced with the URL-encoded artist name; a
+ * template without the token opens as written.
+ */
+fun customStreamUrl(template: String, artist: String): String {
+    val encoded = URLEncoder.encode(artist, Charsets.UTF_8.name())
+    val resolved = template.replace("{artist}", encoded)
+    return if (resolved.startsWith("http://") || resolved.startsWith("https://")) {
+        resolved
+    } else {
+        "https://$resolved"
     }
 }

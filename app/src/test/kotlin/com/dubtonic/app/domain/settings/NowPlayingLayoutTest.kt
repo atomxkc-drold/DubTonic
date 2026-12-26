@@ -12,7 +12,7 @@ class NowPlayingLayoutTest {
         assertEquals(NowPlayingLayout.DefaultSections, layout.sections)
         assertEquals(listOf("title", "lyrics"), layout.title)
         assertEquals(listOf("quality", "ring", "ping", "info", "share"), layout.badges)
-        assertEquals(listOf("ffmpeg", "download", "playlist", "device", "more"), layout.actions)
+        assertEquals(listOf("edit", "download", "playlist", "device", "more"), layout.actions)
         assertEquals(listOf("queue", "prev", "play", "next", "heart"), layout.transport)
     }
 
@@ -36,7 +36,7 @@ class NowPlayingLayoutTest {
             listOf("info", "quality", "ring", "ping", "share"),
             layout.badges,
         )
-        assertEquals(listOf("more", "ffmpeg"), layout.actions)
+        assertEquals(listOf("more", "edit"), layout.actions)
         assertEquals(listOf("heart"), layout.transport)
     }
 

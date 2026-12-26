@@ -3,10 +3,12 @@ package com.dubtonic.app.feature.player
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +47,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.PI
+import kotlin.math.sin
 import com.dubtonic.app.domain.settings.NowPlayingLayout
 import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.icons.DownloadStyleIcon
@@ -376,7 +383,14 @@ private fun LayoutCard(
         "title" -> "TITLE ROW"
         "subtitle" -> "ARTIST · ALBUM"
         "badges" -> "BADGES & STATUS"
-        "scrubber" -> "WAVEFORM"
+        "scrubber" -> when (layout.seekStyle) {
+            "LINE" -> "LINE SEEK"
+            "BARS" -> "BAR SEEK"
+            "DOTS" -> "DOT SEEK"
+            "STEPS" -> "STEP SEEK"
+            "WAVY" -> "WAVY SEEK"
+            else -> "WAVEFORM"
+        }
         "actions" -> "QUICK ACTIONS"
         "transport" -> "TRANSPORT"
         else -> "VISUALIZER"
@@ -386,7 +400,7 @@ private fun LayoutCard(
         "subtitle" -> "links to artist and album"
         "badges" -> "quality, latency, info"
         "scrubber" -> "seek bar and clocks"
-        "actions" -> "FFmpeg · save · playlist · output · more"
+        "actions" -> "edit · save · playlist · output · more"
         "transport" -> "queue · prev · play · next · heart"
         else -> "beat spectrum"
     }
@@ -495,11 +509,15 @@ private fun LayoutCard(
                         group = "actions",
                         items = layout.actions,
                         labels = mapOf(
+                            "edit" to "EDIT",
                             "ffmpeg" to "LYRICS",
+                            "lyrics" to "LYRICS",
                             "download" to "SAVE",
                             "playlist" to "PLAYLIST",
                             "device" to "OUTPUT",
                             "more" to "MORE",
+                            "mix" to "MIX",
+                            "favorite" to "FAVORITE",
                         ),
                         draggedItem = draggedItem,
                         draggedGroup = draggedGroup,
@@ -553,7 +571,7 @@ private fun LayoutCard(
                         onCancel = onItemDragCancel,
                     )
                 }
-                "scrubber" -> WavePreview()
+                "scrubber" -> ScrubberPreview(layout.seekStyle)
                 "visualizer" -> SpectrumPreview()
                 else -> PreviewPill("ARTIST · ALBUM")
             }
@@ -648,6 +666,131 @@ private fun PreviewPill(text: String) {
             fontFamily = FontFamily.Monospace,
             fontSize = 9.sp,
         )
+    }
+}
+
+@Composable
+private fun ScrubberPreview(style: String) {
+    when (style) {
+        "LINE" -> {
+            val chrome = LocalChrome.current
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .weight(0.58f)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(chrome.accent),
+                )
+                Box(
+                    Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(chrome.accent),
+                )
+                Box(
+                    Modifier
+                        .weight(0.42f)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(chrome.ink.copy(alpha = 0.16f)),
+                )
+            }
+        }
+        "BARS" -> {
+            val chrome = LocalChrome.current
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                repeat(36) { index ->
+                    val fraction = (index + 1) / 36f
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height((6 + (index * 7) % 18).dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (fraction <= 0.58f) chrome.accent
+                                else chrome.ink.copy(alpha = 0.20f),
+                            ),
+                    )
+                }
+            }
+        }
+        "DOTS" -> {
+            val chrome = LocalChrome.current
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                repeat(26) { index ->
+                    val active = (index + 0.5f) / 26f <= 0.58f
+                    Box(
+                        Modifier
+                            .size(if (active) 8.dp else 6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (active) chrome.accent else chrome.ink.copy(alpha = 0.22f),
+                            ),
+                    )
+                }
+            }
+        }
+        "STEPS" -> {
+            val chrome = LocalChrome.current
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                repeat(30) { index ->
+                    val fraction = (index + 1) / 30f
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height((6 + index * 22 / 29).dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(
+                                if (fraction <= 0.58f) chrome.accent
+                                else chrome.ink.copy(alpha = 0.18f),
+                            ),
+                    )
+                }
+            }
+        }
+        "WAVY" -> {
+            val chrome = LocalChrome.current
+            Canvas(Modifier.fillMaxWidth().height(32.dp).padding(top = 4.dp)) {
+                val mid = size.height / 2f
+                val amp = size.height * 0.24f
+                val path = Path()
+                for (index in 0..96) {
+                    val t = index / 96f
+                    val x = size.width * t
+                    val y = mid + sin(t * 4.5f * 2f * PI.toFloat()) * amp
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(
+                    path = path,
+                    color = chrome.ink.copy(alpha = 0.28f),
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                )
+                clipRect(right = size.width * 0.58f) {
+                    drawPath(
+                        path = path,
+                        color = chrome.accent,
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            }
+        }
+        else -> WavePreview()
     }
 }
 
@@ -837,16 +980,46 @@ private fun LooksCard(
                 fontSize = 8.sp,
                 modifier = Modifier.width(58.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 listOf(
                     "WAVEFORM" to "Waveform",
                     "LINE" to "Line",
                     "BARS" to "Bars",
+                    "DOTS" to "Dots",
+                    "STEPS" to "Steps",
+                    "WAVY" to "Wavy",
                 ).forEach { (value, label) ->
                     LookChip(
                         label = label,
                         selected = layout.seekStyle == value,
                         onClick = { onLayoutChange(layout.copy(seekStyle = value)) },
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "TRANSPORT",
+                color = chrome.muted,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                modifier = Modifier.width(58.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "ARC" to "Arc ring",
+                    "CLASSIC" to "Classic row",
+                ).forEach { (value, label) ->
+                    LookChip(
+                        label = label,
+                        selected = layout.transportStyle == value,
+                        onClick = { onLayoutChange(layout.copy(transportStyle = value)) },
                     )
                 }
             }
@@ -947,6 +1120,7 @@ private fun ActionPickerDialog(
 ) {
     val chrome = LocalChrome.current
     val labels = mapOf(
+        "edit" to "Edit metadata",
         "ffmpeg" to "Lyrics",
         "download" to "Save / download",
         "playlist" to "Add to playlist",

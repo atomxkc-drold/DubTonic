@@ -33,6 +33,8 @@ private val LyricsAmber = Color(0xFFF2B900)
 private val LyricsPale = Color(0xFFF6D7D4)
 private val LyricsCharcoal = Color(0xFF232323)
 private val LyricsBlack = Color(0xFF090909)
+private val LyricsPaleBlue = Color(0xFFE4EDFF)
+private val LyricsGreen = Color(0xFF2AA37C)
 private val BarsRing = Color(0xFF6B6F73)
 private val BarsRed = Color(0xFFE14B4B)
 
@@ -64,10 +66,7 @@ fun LyricsStyleIcon(
             val s = this.size.minDimension
             when (style) {
                 "BARS" -> drawBarsTile(s)
-                "LINES_NOTE" -> {
-                    drawCircle(LyricsRed, radius = s / 2f)
-                    drawLinesNote(s, Color.White, outline = false)
-                }
+                "LINES_NOTE" -> drawDefaultLyricsNote(s)
                 "LINES_NOTE_OUTLINE" -> {
                     drawCircle(LyricsAmber, radius = s / 2f)
                     drawLinesNote(s, Color.White, outline = true)
@@ -103,6 +102,56 @@ fun LyricsStyleIcon(
             )
         }
     }
+}
+
+/** Default lyrics icon: pale blue disc, black ring, text lines and a green-note eighth note. */
+private fun DrawScope.drawDefaultLyricsNote(s: Float) {
+    val centre = Offset(s / 2f, s / 2f)
+    val ringWidth = s * 0.048f
+    drawCircle(LyricsPaleBlue, radius = s * 0.47f, center = centre)
+    drawCircle(
+        color = LyricsBlack,
+        radius = s * 0.455f,
+        center = centre,
+        style = Stroke(width = ringWidth),
+    )
+    val lineStroke = s * 0.052f
+    val lineStart = s * 0.20f
+    listOf(
+        0.33f to 0.62f,
+        0.42f to 0.62f,
+        0.51f to 0.50f,
+        0.60f to 0.42f,
+    ).forEach { (y, endX) ->
+        drawLine(
+            color = LyricsBlack,
+            start = Offset(lineStart, s * y),
+            end = Offset(s * endX, s * y),
+            strokeWidth = lineStroke,
+            cap = StrokeCap.Round,
+        )
+    }
+    val noteStroke = s * 0.056f
+    val stemX = s * 0.72f
+    val stemTop = s * 0.22f
+    val stemBottom = s * 0.62f
+    drawLine(
+        color = LyricsBlack,
+        start = Offset(stemX, stemTop),
+        end = Offset(stemX, stemBottom),
+        strokeWidth = noteStroke,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = LyricsBlack,
+        start = Offset(stemX, stemTop),
+        end = Offset(s * 0.84f, s * 0.30f),
+        strokeWidth = noteStroke,
+        cap = StrokeCap.Round,
+    )
+    val head = Offset(s * 0.67f, s * 0.65f)
+    drawCircle(LyricsBlack, radius = s * 0.105f, center = head)
+    drawCircle(LyricsGreen, radius = s * 0.062f, center = head)
 }
 
 private fun DrawScope.drawBarsTile(s: Float) {

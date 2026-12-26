@@ -8,9 +8,11 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -87,6 +90,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dubtonic.app.feature.hints.hintAnchor
+import com.dubtonic.app.ui.motion.LocalScrollActivity
 import com.dubtonic.app.ui.motion.motionBlurScroll
 import coil3.compose.AsyncImage
 import com.dubtonic.app.feature.player.AudioQuality
@@ -141,6 +146,8 @@ internal fun ColumnScope.LocalTracksContent(
     isFavorite: (LocalTrack) -> Boolean = { false },
     onFavorite: (LocalTrack) -> Unit = {},
     onAddToPlaylist: (LocalTrack) -> Unit = {},
+    onHide: (LocalTrack) -> Unit = {},
+    onEditMetadata: (LocalTrack) -> Unit = {},
 ) {
     val playNext = swipeRightAction ==
         com.dubtonic.app.domain.settings.SwipeRightAction.PLAY_NEXT
@@ -194,8 +201,13 @@ internal fun ColumnScope.LocalTracksContent(
                         .fillMaxWidth()
                         .clip(shape)
                         .background(PillBase.pillOpacity(LocalPillTransparency.current))
-                        
-                        .clickable { onPlay(index) }
+                        .combinedClickable(
+                            onClick = { onPlay(index) },
+                            onLongClick = {
+                                menuOpen = false
+                                onHide(track)
+                            },
+                        )
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -308,6 +320,24 @@ internal fun ColumnScope.LocalTracksContent(
                                     onAddToPlaylist(track)
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text("Edit metadata", color = InkText) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Edit, null, tint = InkText)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onEditMetadata(track)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Hide song", color = InkText) },
+                                leadingIcon = { Icon(PlayerIcons.Hide, null, tint = InkText) },
+                                onClick = {
+                                    menuOpen = false
+                                    onHide(track)
+                                },
+                            )
                         }
                     }
                     SourcePill(
@@ -410,6 +440,14 @@ internal fun ColumnScope.TracksContent(
                     },
                     onOpenSong = { onOpenSong(item.track.id) },
                     onAddToPlaylist = { onAddToPlaylist(listOf(item.track.id)) },
+                    onHide = {
+                        onIntent(
+                            LibraryIntent.HideTrack(
+                                item.track.exactDuplicateKey,
+                                item.track.title,
+                            ),
+                        )
+                    },
                 )
             }
         }
@@ -628,9 +666,10 @@ internal fun TracksToolbar(
 internal fun SectionSelector(
     selected: LibrarySection,
     onSelect: (LibrarySection) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -685,7 +724,10 @@ internal fun Header(
         modifier = modifier,
         action = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onOpenQueue, modifier = Modifier.size(44.dp)) {
+                IconButton(
+                    onClick = onOpenQueue,
+                    modifier = Modifier.size(44.dp).hintAnchor("library.queue"),
+                ) {
                     Icon(
                         imageVector = PlayerIcons.Queue,
                         contentDescription = "Up next",
@@ -695,7 +737,7 @@ internal fun Header(
                 FilledIconButton(
                     onClick = onSync,
                     enabled = !isSyncing,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(44.dp).hintAnchor("library.sync"),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = AccentTeal,
                         contentColor = LocalChrome.current.accentInk,
@@ -753,6 +795,7 @@ internal fun FilterChipPill(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TrackPill(
     item: TrackUi,
@@ -770,11 +813,16 @@ internal fun TrackPill(
     onGoToAlbum: () -> Unit,
     onOpenSong: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    onHide: () -> Unit,
 ) {
     var albumColor by remember(item.track.id) { mutableStateOf(DefaultArtColor) }
     var menuOpen by remember { mutableStateOf(false) }
+    val scrollActivity = LocalScrollActivity.current
 
     LaunchedEffect(item.artworkUri) {
+        // Palette extraction decodes art on a worker pool; starting it for every row that
+        // enters during a fling stole CPU from scroll frames. Wait until the list is still.
+        scrollActivity.awaitIdle()
         albumColor = runCatching { colorFor(item.artworkUri) }
             .getOrDefault(DefaultArtColor)
     }
@@ -834,8 +882,13 @@ internal fun TrackPill(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(pillColor.pillOpacity(LocalPillTransparency.current))
-                
-                .clickable(onClick = onPlay)
+                .combinedClickable(
+                    onClick = onPlay,
+                    onLongClick = {
+                        menuOpen = false
+                        onHide()
+                    },
+                )
                 .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -970,6 +1023,13 @@ internal fun TrackPill(
                     ) {
                         menuOpen = false
                         onOpenSong()
+                    }
+                    TrackMenuItem(
+                        label = "Hide song",
+                        icon = PlayerIcons.Hide,
+                    ) {
+                        menuOpen = false
+                        onHide()
                     }
                 }
             }
@@ -1163,8 +1223,10 @@ internal fun AlbumPill(
     playing: Boolean = false,
 ) {
     var albumColor by remember(item.album.id) { mutableStateOf(DefaultArtColor) }
+    val scrollActivity = LocalScrollActivity.current
 
     LaunchedEffect(item.artworkUri) {
+        scrollActivity.awaitIdle()
         albumColor = runCatching { colorFor(item.artworkUri) }
             .getOrDefault(DefaultArtColor)
     }
@@ -1244,8 +1306,10 @@ internal fun ArtistPill(
     playing: Boolean = false,
 ) {
     var artistColor by remember(item.artist.id) { mutableStateOf(DefaultArtColor) }
+    val scrollActivity = LocalScrollActivity.current
 
     LaunchedEffect(item.artworkUri) {
+        scrollActivity.awaitIdle()
         artistColor = runCatching { colorFor(item.artworkUri) }
             .getOrDefault(DefaultArtColor)
     }

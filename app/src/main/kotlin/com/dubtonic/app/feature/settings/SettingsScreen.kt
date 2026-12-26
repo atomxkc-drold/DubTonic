@@ -1,8 +1,22 @@
 package com.dubtonic.app.feature.settings
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import coil3.compose.AsyncImage
+import com.dubtonic.app.domain.stream.CustomStreamKind
+import com.dubtonic.app.domain.stream.CustomStreamLink
+import com.dubtonic.app.ui.components.StreamLinkIcon
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.shape.CircleShape
 import com.dubtonic.app.domain.settings.AppSettings
@@ -16,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -80,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import com.dubtonic.app.ui.motion.motionBlurScroll
+import com.dubtonic.app.ui.motion.trackScrollActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dubtonic.app.R
@@ -97,6 +113,7 @@ import com.dubtonic.app.ui.chrome.BrandMark
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.ChromeChip
 import com.dubtonic.app.ui.chrome.ChromeTextField
+import com.dubtonic.app.feature.hints.hintAnchor
 import com.dubtonic.app.ui.chrome.ChromePanel
 import com.dubtonic.app.ui.chrome.ChromeTheme
 import com.dubtonic.app.ui.chrome.ChromeTopBar
@@ -115,6 +132,8 @@ import com.dubtonic.app.ui.theme.statusBad
 import com.dubtonic.app.ui.theme.statusGood
 import com.dubtonic.app.ui.icons.YtMusicMark
 import com.dubtonic.app.feature.youtube.DownloadAppsDialog
+import com.dubtonic.app.feature.youtube.YoutubeCookiesDialog
+import com.dubtonic.app.feature.youtube.YoutubeSignInScreen
 
 @Composable
 fun SettingsScreen(
@@ -143,12 +162,16 @@ fun SettingsScreen(
     val youtubeAccount by viewModel.youtubeAccount.collectAsStateWithLifecycle()
     val youtubeMessage by viewModel.youtubeMessage.collectAsStateWithLifecycle()
     var showYoutubeCookies by remember { mutableStateOf(false) }
+    var showYoutubeSignIn by remember { mutableStateOf(false) }
     var showDownloadApps by remember { mutableStateOf(false) }
     var credentialTarget by remember { mutableStateOf<CredentialTarget?>(null) }
     var showSavePreset by remember { mutableStateOf(false) }
     var showDeviceList by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     var editingDeviceKey by remember { mutableStateOf<String?>(null) }
+    var showStreamAppPicker by remember { mutableStateOf(false) }
+    var showStreamLinkDialog by remember { mutableStateOf(false) }
+    var editingStreamLink by remember { mutableStateOf<CustomStreamLink?>(null) }
     var pendingDeviceImageKey by remember { mutableStateOf<String?>(null) }
     val deviceImagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -157,6 +180,9 @@ fun SettingsScreen(
         if (uri != null && key != null) viewModel.setDeviceImage(key, uri)
     }
     val associateCodec = rememberCodecAssociation { viewModel.refreshAudioLink() }
+    val customBackgroundPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) viewModel.setCustomBackgroundImage(uri) }
 
     // A folder added by path is read straight from disk, which needs the audio permission
     // on every API level; the SAF picker above needs none.
@@ -196,6 +222,7 @@ fun SettingsScreen(
     // Measured rather than assumed, so large font scales still clear the pinned bar.
     var barHeight by remember { mutableStateOf(StickyBarEstimate) }
 
+    BackHandler { onBack() }
     ChromeTheme {
         val chrome = LocalChrome.current
         fun isOpen(key: String): Boolean = key !in settings.ui.collapsedSettingsSections
@@ -224,6 +251,7 @@ fun SettingsScreen(
                                 !settings.ui.reducedMotion,
                             intensityPercent = settings.ui.motionBlurIntensity,
                         )
+                        .trackScrollActivity()
                         // Keep the last field above the keyboard instead of behind it.
                         .imePadding()
                         .then(if (stickyBar) Modifier else Modifier.statusBarsPadding()),
@@ -249,22 +277,24 @@ fun SettingsScreen(
                     }
 
                 item {
-                    ChromePanel(contentAlpha = 0.10f) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            BrandMark(size = 52.dp)
-                            Column(Modifier.padding(start = 14.dp)) {
-                                Text(
-                                    text = "DUBTONIC",
-                                    color = chrome.ink,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = MaterialTheme.typography.labelLarge.letterSpacing,
-                                )
-                                Text(
-                                    text = "All your music · the wall, the dial and the flow",
-                                    color = chrome.muted,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                    Box(Modifier.hintAnchor("settings.top")) {
+                        ChromePanel(contentAlpha = 0.10f) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BrandMark(size = 52.dp)
+                                Column(Modifier.padding(start = 14.dp)) {
+                                    Text(
+                                        text = "DUBTONIC",
+                                        color = chrome.ink,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = MaterialTheme.typography.labelLarge.letterSpacing,
+                                    )
+                                    Text(
+                                        text = "All your music · the wall, the dial and the flow",
+                                        color = chrome.muted,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
                             }
                         }
                     }
@@ -520,6 +550,15 @@ fun SettingsScreen(
                             valueFormatter = { "${it.roundToInt()} dp" },
                         )
                         SliderRow(
+                            title = "UI scale",
+                            value = settings.ui.uiScale,
+                            valueText = "${(settings.ui.uiScale * 100).roundToInt()}%",
+                            range = 0.80f..1.20f,
+                            steps = 7,
+                            onChange = viewModel::setUiScale,
+                            valueFormatter = { "${(it * 100).roundToInt()}%" },
+                        )
+                        SliderRow(
                             title = "Animation scale",
                             value = settings.ui.animationScale,
                             valueText = "%.2f×".format(settings.ui.animationScale),
@@ -637,6 +676,59 @@ fun SettingsScreen(
                 }
                 item {
                     ChromePanel {
+                        Text(
+                            text = "CUSTOM BACKGROUND",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        val customPath = settings.ui.customBackgroundPath
+                        if (!customPath.isNullOrBlank() && File(customPath).isFile) {
+                            AsyncImage(
+                                model = File(customPath),
+                                contentDescription = "Custom background preview",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(110.dp)
+                                    .clip(RoundedCornerShape(18.dp)),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        Text(
+                            text = "Your own image behind every screen. Takes priority over saved album backdrops; Now Playing keeps its album art backdrop. Blur and tint apply live.",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SliderRow(
+                            title = "Background tint",
+                            value = settings.ui.customBackgroundTint,
+                            valueText = "${(settings.ui.customBackgroundTint * 100).roundToInt()}%",
+                            range = 0f..0.85f,
+                            onChange = viewModel::setCustomBackgroundTint,
+                            valueFormatter = { "${(it * 100).roundToInt()}%" },
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChromeChip(
+                                label = if (customPath.isNullOrBlank()) "Choose image" else "Change image",
+                                selected = false,
+                                onClick = { customBackgroundPicker.launch("image/*") },
+                            )
+                            if (!customPath.isNullOrBlank()) {
+                                ChromeChip(
+                                    label = "Remove",
+                                    selected = false,
+                                    onClick = viewModel::clearCustomBackgroundImage,
+                                )
+                            }
+                        }
+                    }
+                }
+                item {
+                    ChromePanel {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -680,6 +772,34 @@ fun SettingsScreen(
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
+                    }
+                }
+                item {
+                    ChromePanel {
+                        Text(
+                            text = "SYSTEM BARS",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        SystemBarChoiceRow(
+                            title = "Status bar",
+                            selected = settings.systemBars.statusBar,
+                            onSelect = viewModel::setStatusBarVisibility,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        SystemBarChoiceRow(
+                            title = "Navigation bar",
+                            selected = settings.systemBars.navigationBar,
+                            onSelect = viewModel::setNavigationBarVisibility,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Hide either bar everywhere, show it only on Now Playing, or hide it only there.",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
                     }
@@ -881,13 +1001,16 @@ fun SettingsScreen(
                             onChange = viewModel::setEqualizerPreamp,
                             valueFormatter = { "%+.1f dB".format(it) },
                         )
-                        if (settings.playback.equalizer.enabled) {
-                            OutlinedButton(
-                                onClick = { showEqualizer = true },
-                                shape = PillShape,
-                            ) {
-                                Text("Edit bands", color = chrome.ink)
-                            }
+                        OutlinedButton(
+                            onClick = { showEqualizer = true },
+                            shape = PillShape,
+                            modifier = Modifier.hintAnchor("settings.equalizer"),
+                        ) {
+                            Text(
+                                if (settings.playback.equalizer.enabled) "Open equalizer"
+                                else "Open equalizer (bypassed)",
+                                color = chrome.ink,
+                            )
                         }
                     }
                 }
@@ -1093,6 +1216,38 @@ fun SettingsScreen(
                             color = chrome.muted,
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "Hidden songs",
+                                    color = chrome.ink,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = if (settings.library.hiddenTrackKeys.isEmpty()) {
+                                        "Long-press a song in Library or use its menu to hide it."
+                                    } else {
+                                        "${settings.library.hiddenTrackKeys.size} hidden · " +
+                                            "long-press in Library or use the menu to hide more."
+                                    },
+                                    color = chrome.muted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (settings.library.hiddenTrackKeys.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = viewModel::restoreHiddenSongs,
+                                    shape = PillShape,
+                                ) {
+                                    Text("Restore all", color = chrome.ink)
+                                }
+                            }
+                        }
                     }
                 }
                     }
@@ -1247,6 +1402,96 @@ fun SettingsScreen(
                                         onCheckedChange = { viewModel.toggleStreamPlatform(platform, it) },
                                     )
                                 }
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    text = "CUSTOM LINKS",
+                                    color = chrome.muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    letterSpacing = 1.2.sp,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Pick any installed app or make a service with your own image and link. Custom links open from artist pages.",
+                                    color = chrome.muted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                settings.streamLinks.customLinks.forEach { link ->
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        StreamLinkIcon(
+                                            link = link,
+                                            size = 38.dp,
+                                            fallbackInk = chrome.ink,
+                                            fallbackBackground = chrome.ink.copy(alpha = 0.10f),
+                                        )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = link.label,
+                                                color = chrome.ink,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                            )
+                                            Text(
+                                                text = if (link.kind == CustomStreamKind.APP) {
+                                                    "App shortcut · ${link.target}"
+                                                } else {
+                                                    link.target
+                                                },
+                                                color = chrome.muted,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (link.kind == CustomStreamKind.WEB) {
+                                            IconButton(
+                                                onClick = {
+                                                    editingStreamLink = link
+                                                    showStreamLinkDialog = true
+                                                },
+                                                modifier = Modifier.size(34.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Edit,
+                                                    contentDescription = "Edit custom link",
+                                                    tint = chrome.muted,
+                                                    modifier = Modifier.size(17.dp),
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.deleteCustomStreamLink(link.id) },
+                                            modifier = Modifier.size(34.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Delete,
+                                                contentDescription = "Delete custom link",
+                                                tint = chrome.muted,
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ChromeChip(
+                                        label = "Add app",
+                                        selected = false,
+                                        onClick = { showStreamAppPicker = true },
+                                    )
+                                    ChromeChip(
+                                        label = "Add custom service",
+                                        selected = false,
+                                        onClick = {
+                                            editingStreamLink = null
+                                            showStreamLinkDialog = true
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1324,7 +1569,7 @@ fun SettingsScreen(
                                 ) {
                                     OutlinedButton(
                                         border = null,
-                                        onClick = { showYoutubeCookies = true },
+                                        onClick = { showYoutubeSignIn = true },
                                         shape = PillShape,
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = chrome.ink,
@@ -1332,9 +1577,9 @@ fun SettingsScreen(
                                     ) {
                                         Text(
                                             text = if (youtubeConnected) {
-                                                "Replace cookies"
+                                                "Replace sign-in"
                                             } else {
-                                                "Connect"
+                                                "Sign in"
                                             },
                                             maxLines = 1,
                                         )
@@ -1413,15 +1658,42 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 12.dp, start = 4.dp),
                     )
-                    TextButton(
-                        onClick = viewModel::replayWelcome,
-                        modifier = Modifier.padding(top = 4.dp),
-                    ) {
-                        Text(
-                            text = "Show welcome screen",
-                            color = chrome.accent,
-                            style = MaterialTheme.typography.labelLarge,
+                    Box(Modifier.hintAnchor("settings.hints")) {
+                        SwitchRow(
+                            title = "App hints",
+                            checked = settings.hints.enabled,
+                            onCheckedChange = viewModel::setHintsEnabled,
+                            caption = "Show glass hints once on each screen as you explore.",
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = viewModel::replayWelcome,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .hintAnchor("settings.welcome"),
+                        ) {
+                            Text(
+                                text = "Show welcome screen",
+                                color = chrome.accent,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                        TextButton(
+                            onClick = viewModel::resetHints,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .hintAnchor("settings.replay_hints"),
+                        ) {
+                            Text(
+                                text = "Replay hints",
+                                color = chrome.accent,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                     }
                 }
 
@@ -1430,6 +1702,43 @@ fun SettingsScreen(
                 item { SettingsFooter() }
 
                 item { Spacer(Modifier.height(32.dp)) }
+                }
+
+                if (showStreamAppPicker) {
+                    StreamAppPickerDialog(
+                        onDismiss = { showStreamAppPicker = false },
+                        onPick = { app ->
+                            viewModel.saveCustomStreamLink(
+                                id = null,
+                                label = app.label,
+                                kind = CustomStreamKind.APP,
+                                target = app.packageName,
+                                iconUri = null,
+                            )
+                            showStreamAppPicker = false
+                        },
+                    )
+                }
+
+                if (showStreamLinkDialog) {
+                    CustomStreamLinkDialog(
+                        initial = editingStreamLink,
+                        onDismiss = {
+                            showStreamLinkDialog = false
+                            editingStreamLink = null
+                        },
+                        onSave = { label, template, iconUri ->
+                            viewModel.saveCustomStreamLink(
+                                id = editingStreamLink?.id,
+                                label = label,
+                                kind = CustomStreamKind.WEB,
+                                target = template,
+                                iconUri = iconUri,
+                            )
+                            showStreamLinkDialog = false
+                            editingStreamLink = null
+                        },
+                    )
                 }
 
                 if (showYoutubeCookies) {
@@ -1441,6 +1750,20 @@ fun SettingsScreen(
                         onSave = { raw ->
                             showYoutubeCookies = false
                             viewModel.importYoutubeCookies(raw)
+                        },
+                    )
+                }
+
+                if (showYoutubeSignIn) {
+                    YoutubeSignInScreen(
+                        onDismiss = { showYoutubeSignIn = false },
+                        onSignedIn = { raw ->
+                            showYoutubeSignIn = false
+                            viewModel.importYoutubeCookies(raw)
+                        },
+                        onPasteInstead = {
+                            showYoutubeSignIn = false
+                            showYoutubeCookies = true
                         },
                     )
                 }
@@ -1484,9 +1807,11 @@ fun SettingsScreen(
                 }
 
                 if (showEqualizer) {
-                    EqualizerDialog(
-                        bands = settings.playback.equalizer.bands,
-                        onGainChange = viewModel::setEqualizerBandGain,
+                    EqualizerSheet(
+                        settings = settings.playback.equalizer,
+                        onEnabledChange = viewModel::setEqualizerEnabled,
+                        onPreampChange = viewModel::setEqualizerPreamp,
+                        onBandsChange = viewModel::setEqualizerBands,
                         onReset = viewModel::resetEqualizerBands,
                         onDismiss = { showEqualizer = false },
                     )
@@ -1703,56 +2028,6 @@ private fun ThemePresetRow(
 }
 
 @Composable
-private fun YoutubeCookiesDialog(
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
-) {
-    val chrome = LocalChrome.current
-    var raw by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Connect YouTube Music") },
-        text = {
-            Column(
-                modifier = Modifier.imePadding(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Paste the cookie export from a signed-in music.youtube.com tab. " +
-                        "It is validated against Google, then stored in encrypted preferences " +
-                        "on this phone. The app never sees your password.",
-                    color = chrome.muted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = raw,
-                    onValueChange = { raw = it },
-                    minLines = 5,
-                    maxLines = 10,
-                    placeholder = { Text("SAPISID=…; __Secure-3PSID=…") },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = raw.isNotBlank(),
-                onClick = { onSave(raw) },
-            ) { Text("Connect") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-        containerColor = chrome.base,
-        titleContentColor = chrome.ink,
-        textContentColor = chrome.muted,
-    )
-}
-
-@Composable
 private fun SaveThemePresetDialog(
     defaultName: String,
     palette: AlbumColors,
@@ -1829,3 +2104,254 @@ private fun SaveThemePresetDialog(
 /** Cache sizes read in GB once they pass a gigabyte; MB below that. */
 internal fun cacheLabel(mb: Int): String =
     if (mb >= 1024) "%.1f GB".format(mb / 1024.0) else "$mb MB"
+
+@Composable
+private fun SystemBarChoiceRow(
+    title: String,
+    selected: com.dubtonic.app.domain.settings.BarVisibility,
+    onSelect: (com.dubtonic.app.domain.settings.BarVisibility) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            color = LocalChrome.current.ink,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            com.dubtonic.app.domain.settings.BarVisibility.entries.forEach { option ->
+                ChromeChip(
+                    label = option.label,
+                    selected = option == selected,
+                    onClick = { onSelect(option) },
+                )
+            }
+        }
+    }
+}
+
+private data class LaunchableApp(
+    val packageName: String,
+    val label: String,
+    val icon: Drawable?,
+)
+
+private fun launchableApps(context: Context): List<LaunchableApp> {
+    val pm = context.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return runCatching { pm.queryIntentActivities(intent, 0) }
+        .getOrDefault(emptyList())
+        .mapNotNull { info ->
+            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+            if (pkg == context.packageName) return@mapNotNull null
+            val label = runCatching { info.loadLabel(pm)?.toString() }
+                .getOrNull().orEmpty().trim().ifBlank { pkg }
+            LaunchableApp(
+                packageName = pkg,
+                label = label,
+                icon = runCatching { info.loadIcon(pm) }.getOrNull(),
+            )
+        }
+        .distinctBy { it.packageName }
+        .sortedBy { it.label.lowercase() }
+}
+
+@Composable
+private fun StreamAppPickerDialog(
+    onDismiss: () -> Unit,
+    onPick: (LaunchableApp) -> Unit,
+) {
+    val chrome = LocalChrome.current
+    val context = LocalContext.current
+    val apps = remember { launchableApps(context) }
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(apps, query) {
+        if (query.isBlank()) apps else apps.filter {
+            it.label.contains(query.trim(), ignoreCase = true) ||
+                it.packageName.contains(query.trim(), ignoreCase = true)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = chrome.base,
+        titleContentColor = chrome.ink,
+        textContentColor = chrome.muted,
+        title = { Text("Choose an app") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Search apps") },
+                    shape = CircleShape,
+                    colors = chromeFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (filtered.isEmpty()) {
+                        Text(
+                            text = "No matching apps.",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                    filtered.forEach { app ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPick(app) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            val bitmap = remember(app.packageName) {
+                                runCatching {
+                                    app.icon?.toBitmap(96, 96)?.asImageBitmap()
+                                }.getOrNull()
+                            }
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape),
+                                )
+                            } else {
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(chrome.ink.copy(alpha = 0.10f)),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = app.label,
+                                    color = chrome.ink,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = app.packageName,
+                                    color = chrome.muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun CustomStreamLinkDialog(
+    initial: CustomStreamLink?,
+    onDismiss: () -> Unit,
+    onSave: (label: String, template: String, iconUri: Uri?) -> Unit,
+) {
+    val chrome = LocalChrome.current
+    var label by remember(initial?.id) { mutableStateOf(initial?.label.orEmpty()) }
+    var template by remember(initial?.id) { mutableStateOf(initial?.target.orEmpty()) }
+    var pickedIcon by remember(initial?.id) { mutableStateOf<Uri?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) pickedIcon = uri
+    }
+    val valid = label.isNotBlank() && template.isNotBlank()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = chrome.base,
+        titleContentColor = chrome.ink,
+        textContentColor = chrome.muted,
+        title = { Text(if (initial == null) "New custom service" else "Edit custom service") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (pickedIcon != null) {
+                        AsyncImage(
+                            model = pickedIcon,
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.size(44.dp).clip(CircleShape),
+                        )
+                    } else {
+                        StreamLinkIcon(
+                            link = CustomStreamLink(
+                                id = initial?.id ?: "preview",
+                                label = label.ifBlank { "?" },
+                                kind = CustomStreamKind.WEB,
+                                target = template,
+                                iconPath = initial?.iconPath,
+                            ),
+                            size = 44.dp,
+                            fallbackInk = chrome.ink,
+                            fallbackBackground = chrome.ink.copy(alpha = 0.10f),
+                        )
+                    }
+                    ChromeChip(
+                        label = if (pickedIcon == null && initial?.iconPath == null) {
+                            "Choose image"
+                        } else {
+                            "Change image"
+                        },
+                        selected = false,
+                        onClick = { imagePicker.launch("image/*") },
+                    )
+                }
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it.take(48) },
+                    singleLine = true,
+                    placeholder = { Text("Service name") },
+                    shape = CircleShape,
+                    colors = chromeFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = template,
+                    onValueChange = { template = it.take(2_048) },
+                    singleLine = true,
+                    placeholder = { Text("https://example.com/search?q={artist}") },
+                    shape = CircleShape,
+                    colors = chromeFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Use {artist} where the artist name should go. Without it the link opens as written.",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (valid) onSave(label.trim(), template.trim(), pickedIcon) },
+                enabled = valid,
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}

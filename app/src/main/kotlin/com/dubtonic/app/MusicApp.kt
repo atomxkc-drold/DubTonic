@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.SingletonImageLoader
+import com.dubtonic.app.data.sync.ArtistPortraitBackfiller
 import com.dubtonic.app.data.sync.SyncScheduler
 import com.dubtonic.app.feature.player.NotificationChannels
 import com.dubtonic.app.playback.audio.AudioDiagnostics
@@ -28,6 +29,9 @@ class MusicApp : Application(), Configuration.Provider {
 
     @Inject
     lateinit var imageLoader: AppImageLoader
+
+    @Inject
+    lateinit var portraitBackfiller: ArtistPortraitBackfiller
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -51,6 +55,7 @@ class MusicApp : Application(), Configuration.Provider {
         SingletonImageLoader.setSafe { imageLoader.loader }
         AudioDiagnostics.install(this)
         syncScheduler.schedule()
+        portraitBackfiller.start()
     }
 
     private fun installCrashLogger() {

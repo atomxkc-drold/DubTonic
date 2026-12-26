@@ -1,5 +1,7 @@
 package com.dubtonic.app.feature.playlist
 
+import androidx.activity.compose.BackHandler
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,6 +103,7 @@ fun PlaylistDetailScreen(
     viewModel: PlaylistDetailViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val currentPlaylist = playlist
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()

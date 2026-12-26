@@ -70,7 +70,7 @@ class SmartMixRepository @Inject constructor(
         nowMs: Long,
     ): List<SmartRow> {
         val matched = if (needsKotlinFilter) {
-            rows.asSequence().filter { SmartMixEvaluator.accepts(mix, it, nowMs) }.toList()
+            SmartMixEvaluator.filterRows(mix, rows, nowMs)
         } else {
             rows
         }

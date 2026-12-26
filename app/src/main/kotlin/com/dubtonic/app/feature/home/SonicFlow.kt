@@ -29,7 +29,11 @@ private fun sonicDistance(a: Track, b: Track, fallbackYear: Int): Float {
     val pb = sonicPoint(b, fallbackYear)
     val decade = abs(pa.decade - pb.decade) * DECADE_WEIGHT
     val length = abs(pa.minutes - pb.minutes) * MINUTES_WEIGHT
-    val genre = if (normalizeGenre(a.genre) == normalizeGenre(b.genre)) 0f else GENRE_PENALTY
+    val genre = if (normalizeGenre(a.primaryGenre) == normalizeGenre(b.primaryGenre)) {
+        0f
+    } else {
+        GENRE_PENALTY
+    }
     return decade + length + genre
 }
 

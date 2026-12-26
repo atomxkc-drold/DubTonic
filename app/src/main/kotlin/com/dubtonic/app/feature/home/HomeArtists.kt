@@ -9,6 +9,7 @@ import com.dubtonic.app.ui.chrome.LocalPillTransparency
 import com.dubtonic.app.ui.chrome.backgroundAlpha
 import com.dubtonic.app.ui.chrome.pillBlur
 import com.dubtonic.app.ui.chrome.pillOpacity
+import com.dubtonic.app.ui.motion.LocalScrollActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,7 +89,7 @@ fun HomeArtistRail(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
-            items(ArtistFilter.entries.toList()) { option ->
+            items(ArtistFilter.entries.toList(), key = { it.name }) { option ->
                 FilterChip(
                     label = option.label,
                     selected = option == filter,
@@ -202,7 +203,9 @@ private fun HomeArtistCard(
     onClick: (() -> Unit)?,
 ) {
     var tint by remember(artist.id) { mutableStateOf(FallbackTint) }
+    val scrollActivity = LocalScrollActivity.current
     LaunchedEffect(artist.artUri) {
+        scrollActivity.awaitIdle()
         tint = runCatching { colorFor(artist.artUri) }.getOrDefault(FallbackTint)
     }
 

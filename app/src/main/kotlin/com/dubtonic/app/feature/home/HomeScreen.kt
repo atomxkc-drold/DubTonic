@@ -73,6 +73,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dubtonic.app.ui.motion.motionBlurScroll
+import com.dubtonic.app.ui.motion.trackScrollActivity
 import com.dubtonic.app.feature.player.MiniPlayer
 import com.dubtonic.app.feature.player.PlayerViewModel
 import com.dubtonic.app.feature.player.QueueSheet
@@ -84,6 +85,7 @@ import com.dubtonic.app.ui.chrome.StickyTopBar
 import com.dubtonic.app.ui.chrome.HeaderSearchButton
 import com.dubtonic.app.ui.chrome.HeaderSmartButton
 import com.dubtonic.app.ui.chrome.BrandHeader
+import com.dubtonic.app.feature.hints.hintAnchor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import com.dubtonic.app.ui.chrome.BrandYellow
@@ -221,6 +223,7 @@ fun HomeScreen(
     val density = LocalDensity.current
     var barHeight by remember { mutableStateOf(StickyBarEstimate) }
     var showQueue by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
 
     val local by viewModel.local.collectAsStateWithLifecycle()
     val downloadCount by viewModel.downloadCount.collectAsStateWithLifecycle()
@@ -259,12 +262,17 @@ fun HomeScreen(
         }
         merged
     }
-    val buckets = remember(dialTracks, ui.timeMachineLens, userPlays) {
-        eraBuckets(
-            tracks = dialTracks,
-            lens = ui.timeMachineLens,
-            localPlays = userPlays,
-        )
+    val buckets by produceState<List<EraBucket>>(
+        initialValue = emptyList(),
+        dialTracks, ui.timeMachineLens, userPlays,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            eraBuckets(
+                tracks = dialTracks,
+                lens = ui.timeMachineLens,
+                localPlays = userPlays,
+            )
+        }
     }
     // Covers for the dial: albums per slice, with on-device artwork standing in for theirs.
     // This walks the library once per bucket, so it runs off the composition thread.
@@ -291,8 +299,7 @@ fun HomeScreen(
                         format = track.format,
                         bitsPerSample = track.bitsPerSample,
                         sampleRateHz = track.sampleRateHz,
-                        genre = track.genre?.trim()?.takeIf { it.isNotBlank() }
-                            ?: track.genres?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() },
+                        genre = track.primaryGenre,
                         plays = userPlays[track.id] ?: 0,
                     )
                 }
@@ -306,12 +313,22 @@ fun HomeScreen(
             ?.takeIf { it.isNotBlank() }
             ?.let { viewModel.artUri(it) }
     }
-    val stacks = remember(tracks, mixSeed) {
-        buildVibeStacks(tracks, limit = 6, minSize = 3, seed = mixSeed)
+    val stacks by produceState<List<VibeStack>>(
+        initialValue = emptyList(),
+        tracks, mixSeed,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            buildVibeStacks(tracks, limit = 6, minSize = 3, seed = mixSeed)
+        }
     }
     // A fresh ride every launch: the arc starts from a seeded random track, not the last one.
-    val route = remember(tracks, mixSeed) {
-        buildSonicFlow(tracks, seedId = null, maxTracks = 16, seed = mixSeed)
+    val route by produceState<List<Track>>(
+        initialValue = emptyList(),
+        tracks, mixSeed,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            buildSonicFlow(tracks, seedId = null, maxTracks = 16, seed = mixSeed)
+        }
     }
     val totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs } }
     var eraStart by rememberSaveable(tracks) { mutableStateOf<String?>(null) }
@@ -433,23 +450,14 @@ fun HomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(base)) {
-        val pinnedBackdrop = com.dubtonic.app.ui.chrome.LocalAppBackdrop.current
-        if (pinnedBackdrop != null) {
-            com.dubtonic.app.ui.chrome.SavedBackdropBackground(
-                path = pinnedBackdrop,
-                tint = base,
-                scrimAlpha = if (dark) 0.56f else 0.70f,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (ui.albumArtBackground) {
-            com.dubtonic.app.ui.chrome.BlurredArtworkBackground(
-                artwork = playback.artworkUri,
-                tint = base,
-                blurRadiusDp = ui.blurRadiusDp,
-                scrimAlpha = if (dark) 0.66f else 0.78f,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        com.dubtonic.app.ui.chrome.ChromeBackdrop(
+            artwork = playback.artworkUri,
+            primary = colors.primary,
+            secondary = colors.secondary,
+            blurRadiusDp = ui.blurRadiusDp,
+            reducedMotion = ui.reducedMotion,
+            modifier = Modifier.fillMaxSize(),
+        )
         Box(Modifier.fillMaxSize().captureStickyBackdrop(backdrop, stickyBar)) {
         // New UI: flat black canvas. Album art stays inside the cards and the player.
 
@@ -467,6 +475,7 @@ fun HomeScreen(
                     onPrevious = playerViewModel::previous,
                     onNext = playerViewModel::next,
                     onOpenQueue = { showQueue = true },
+                    onOpenEqualizer = { showEqualizer = true },
                     onDismiss = playerViewModel::dismissMiniPlayer,
                     format = details?.format ?: localTrack?.codec,
                     hiRes = isHiResPlayback(details, localTrack),
@@ -485,6 +494,7 @@ fun HomeScreen(
                         enabled = ui.scrollBlurMode == ScrollBlurMode.MOTION && !ui.reducedMotion,
                         intensityPercent = ui.motionBlurIntensity,
                     )
+                    .trackScrollActivity()
                     .verticalScroll(scroll)
                     .padding(horizontal = 20.dp),
             ) {
@@ -495,15 +505,29 @@ fun HomeScreen(
 
                     BrandHeader(
                         onSettings = onOpenSettings,
+                        settingsHintAnchor = "home.settings",
                         trailing = {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HeaderSmartButton(onClick = onOpenSmart)
-                                HeaderSearchButton(onClick = onOpenSearch)
+                                HeaderSmartButton(
+                                    onClick = onOpenSmart,
+                                    modifier = Modifier.hintAnchor("home.smart"),
+                                )
+                                HeaderSearchButton(
+                                    onClick = onOpenSearch,
+                                    modifier = Modifier.hintAnchor("home.search"),
+                                )
                             }
                         },
                     )
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(ink.copy(alpha = 0.08f)),
+                    )
+                    Spacer(Modifier.height(16.dp))
                 }
 
                 Spacer(Modifier.height(4.dp))
@@ -749,8 +773,7 @@ fun HomeScreen(
                             ink = ink,
                             muted = muted,
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(22.dp))
                         Box(
                             Modifier.pointerInput(ui.timeMachineLens) {
                                 var travelled = 0f
@@ -834,11 +857,18 @@ fun HomeScreen(
             ) {
                 BrandHeader(
                     onSettings = onOpenSettings,
+                    settingsHintAnchor = "home.settings",
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     trailing = {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                HeaderSmartButton(onClick = onOpenSmart)
-                                HeaderSearchButton(onClick = onOpenSearch)
+                                HeaderSmartButton(
+                                    onClick = onOpenSmart,
+                                    modifier = Modifier.hintAnchor("home.smart"),
+                                )
+                                HeaderSearchButton(
+                                    onClick = onOpenSearch,
+                                    modifier = Modifier.hintAnchor("home.search"),
+                                )
                             }
                         },
                 )
@@ -852,6 +882,12 @@ fun HomeScreen(
                 onPlayIndex = playerViewModel::playQueueItem,
                 onRemove = playerViewModel::removeQueueItem,
                 backdrop = { ArtworkBackdrop(playback.artworkUri, 30) },
+            )
+        }
+        if (showEqualizer) {
+            com.dubtonic.app.feature.player.EqualizerHost(
+                viewModel = playerViewModel,
+                onDismiss = { showEqualizer = false },
             )
         }
     }
@@ -910,7 +946,7 @@ private fun dialFocusFor(
         TimeMachineLens.QUALITY ->
             "$slice · ${flag.album.ifBlank { "Unknown album" }}"
         TimeMachineLens.GENRE ->
-            "$slice · ${flag.genre?.takeIf { it.isNotBlank() } ?: bucket.label}"
+            "$slice · ${flag.primaryGenre ?: bucket.label}"
         TimeMachineLens.SONG_YEAR ->
             "$slice · ${flag.year?.toString() ?: bucket.label}"
     }

@@ -2,13 +2,12 @@ package com.dubtonic.app.feature.navigation
 
 import androidx.compose.ui.platform.LocalContext
 import com.dubtonic.app.ui.image.BackdropStore
-import com.dubtonic.app.ui.chrome.LocalHazeState
 import com.dubtonic.app.ui.chrome.LocalPillBlur
 import com.dubtonic.app.ui.chrome.LocalPulseSignal
 import com.dubtonic.app.ui.chrome.PulseDriver
 import com.dubtonic.app.ui.chrome.PulseSignal
-import dev.chrisbanes.haze.rememberHazeState
-import dev.chrisbanes.haze.hazeSource
+import com.dubtonic.app.ui.motion.LocalScrollActivity
+import com.dubtonic.app.ui.motion.ScrollActivity
 import androidx.compose.ui.Modifier
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -118,7 +117,10 @@ internal fun libraryRoute(section: LibrarySection? = null) =
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
+fun AppNavHost(
+    playerViewModel: PlayerViewModel = hiltViewModel(),
+    onNowPlayingChanged: (Boolean) -> Unit = {},
+) {
     val navController = rememberNavController()
     val ui by playerViewModel.uiSettings.collectAsStateWithLifecycle()
     val motion = remember(ui) { SpringSpecs(ui) }
@@ -129,10 +131,10 @@ fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
             .map { it.artworkUri }
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
-    val hazeState = rememberHazeState()
     // Pulse: one beat value for every shadow on screen. The driver owns the beat maths; the
     // signal hands the draw phase a plain float.
     val pulse = remember { PulseSignal() }
+    val scrollActivity = remember { ScrollActivity() }
     val playing by remember(playerViewModel) {
         playerViewModel.playback
             .map { it.isPlaying }
@@ -147,6 +149,9 @@ fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
     )
     // Absolute path of the Album Backdrop pinned to the whole app, resolved once per change.
     val context = LocalContext.current
+    val customBackground = remember(ui.customBackgroundPath) {
+        ui.customBackgroundPath?.let { path -> java.io.File(path) }?.takeIf { it.isFile }?.absolutePath
+    }
     val appBackdrop = remember(ui.albumBackdrops, ui.appBackdropId, context) {
         ui.albumBackdrops
             .firstOrNull { it.id == ui.appBackdropId }
@@ -159,6 +164,10 @@ fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
         LocalPillTransparency provides ui.pillTransparency,
         com.dubtonic.app.ui.chrome.LocalAlbumArtBackground provides ui.albumArtBackground,
         com.dubtonic.app.ui.chrome.LocalAppBackdrop provides appBackdrop,
+        com.dubtonic.app.ui.chrome.LocalCustomBackgroundPath provides customBackground,
+        com.dubtonic.app.ui.chrome.LocalCustomBackgroundBlurDp provides ui.blurRadiusDp,
+        com.dubtonic.app.ui.chrome.LocalCustomBackgroundTint provides ui.customBackgroundTint,
+        com.dubtonic.app.ui.chrome.LocalCustomBackgroundActive provides (customBackground != null),
         com.dubtonic.app.ui.chrome.LocalBackgroundTransparency provides ui.backgroundTransparency,
         com.dubtonic.app.ui.chrome.LocalLightBackgroundWhite provides ui.lightBackgroundWhite,
         com.dubtonic.app.ui.chrome.LocalShadowScale provides ui.shadowScale,
@@ -166,12 +175,12 @@ fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
             androidx.compose.ui.graphics.Color(it)
         },
         LocalPulseSignal provides pulse,
+        LocalScrollActivity provides scrollActivity,
         LocalPillBlur provides ui.pillBlurDp,
-        LocalHazeState provides hazeState,
         LocalLibraryIdentity provides identity,
         com.dubtonic.app.ui.chrome.LocalPlayingArtwork provides playingArtwork,
     ) {
-    SharedTransitionLayout(modifier = Modifier.hazeSource(hazeState)) {
+    SharedTransitionLayout {
         NavHost(
             navController = navController,
             startDestination = HomeRoute,
@@ -265,6 +274,10 @@ fun AppNavHost(playerViewModel: PlayerViewModel = hiltViewModel()) {
                         scaleOut(targetScale = 0.97f, animationSpec = tween(160))
                 },
             ) {
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onNowPlayingChanged(true)
+                    onDispose { onNowPlayingChanged(false) }
+                }
                 NowPlayingScreen(
                     sharedTransitionScope = this@SharedTransitionLayout,
                     animatedVisibilityScope = this@composable,

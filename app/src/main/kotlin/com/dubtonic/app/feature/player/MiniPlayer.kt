@@ -46,6 +46,7 @@ import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.local.LocalTrack
 import com.dubtonic.app.ui.chrome.ConnectionDot
 import com.dubtonic.app.ui.chrome.matteShadow
+import com.dubtonic.app.feature.hints.hintAnchor
 import com.dubtonic.app.ui.components.SourceWaveRing
 import com.dubtonic.app.ui.components.YtMusicPlayButton
 import com.dubtonic.app.ui.glass.GlassSurface
@@ -62,6 +63,7 @@ fun SharedTransitionScope.MiniPlayer(
     onPrevious: () -> Unit = {},
     onNext: () -> Unit = {},
     onOpenQueue: () -> Unit = {},
+    onOpenEqualizer: () -> Unit = {},
     format: String? = null,
     hiRes: Boolean = false,
     serverHealth: ServerHealth = ServerHealth(),
@@ -261,8 +263,10 @@ fun SharedTransitionScope.MiniPlayer(
                             animate = animate,
                             modifier = Modifier
                                 .padding(horizontal = 6.dp)
-                                .size(30.dp),
+                                .size(30.dp)
+                                .hintAnchor("mini.ring"),
                             fallbackColor = Color.White,
+                            onClick = onOpenEqualizer,
                         )
                         IconButton(onClick = onPrevious, modifier = Modifier.size(44.dp)) {
                             Icon(

@@ -108,11 +108,7 @@ private fun groupKey(
 ): String? = when (lens) {
     TimeMachineLens.SONG_YEAR -> decadeOf(track.year)?.let { "year:$it" }
 
-    TimeMachineLens.GENRE -> (track.genre ?: track.genres)
-        ?.substringBefore(",")
-        ?.trim()
-        ?.takeIf { it.isNotBlank() }
-        ?.let { "genre:$it" }
+    TimeMachineLens.GENRE -> track.primaryGenre?.let { "genre:$it" }
 
     TimeMachineLens.USER_PLAYS -> playKey(localPlays[track.id] ?: 0)
 

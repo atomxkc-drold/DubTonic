@@ -1,15 +1,11 @@
 package com.dubtonic.app.feature.home
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import com.dubtonic.app.ui.chrome.CharcoalGlass
@@ -43,7 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.dubtonic.app.domain.settings.TimeMachineMotion
 import com.dubtonic.app.domain.settings.TimeMachineLens
 import com.dubtonic.app.ui.chrome.matteShadow
+import com.dubtonic.app.ui.motion.rememberPausableTurn
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.random.Random
@@ -113,17 +110,12 @@ internal fun EraDial(
     // One clock for the ring halo and the orbiting covers, so they cannot drift apart.
     // Spin sensitivity scales the turn speed; reduced motion stops the ring entirely.
     val spinDuration = (90_000f / spinSensitivity.coerceIn(0.1f, 3f)).toLong().coerceAtLeast(6_000L)
-    val spin: State<Float> = if (animate && motion != TimeMachineMotion.OFF) {
-        rememberInfiniteTransition(label = "dial").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = spinDuration.toInt(), easing = LinearEasing),
-            ),
-            label = "dialSpin",
-        )
-    } else {
-        remember { mutableFloatStateOf(0f) }
+    val spinTurn = rememberPausableTurn(
+        periodMillis = spinDuration,
+        enabled = animate && motion != TimeMachineMotion.OFF,
+    )
+    val spin: State<Float> = remember(spinTurn) {
+        derivedStateOf { spinTurn.value * 360f }
     }
     val seed = remember { Random.nextLong() }
     // Tapping a cover pins its album and year on screen, then the random cycle resumes.

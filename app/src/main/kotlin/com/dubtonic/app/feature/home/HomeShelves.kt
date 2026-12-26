@@ -14,12 +14,8 @@ import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -112,6 +108,7 @@ import com.dubtonic.app.ui.chrome.ServerBadge
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.icons.YtMusicMark
 import com.dubtonic.app.ui.theme.SpringSpecs
+import com.dubtonic.app.ui.motion.rememberPausableTurn
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -232,22 +229,14 @@ fun AlbumFan(
 
         // Continuous orbit. Every card rides the same circle, so the deck keeps moving
         // even when nobody is touching it, and a drag turns the ring with your finger.
-        val phase = if (animate) {
-            rememberInfiniteTransition(label = "fanOrbit").animateFloat(
-                initialValue = 0f,
-                targetValue = (2.0 * Math.PI).toFloat(),
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 18_000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "fanPhase",
-            )
-        } else {
-            remember { mutableStateOf(0f) }
+        // Pauses while the page scrolls so the orbit never competes with scroll frames.
+        val turn = rememberPausableTurn(periodMillis = FAN_ORBIT_MS, enabled = animate)
+        val phase = remember(turn) {
+            derivedStateOf { (turn.value * 2.0 * Math.PI).toFloat() }
         }
         // Only the draw order needs the phase during composition. Quantising it keeps the
         // deck from recomposing 60×/s; the actual orbit runs inside graphicsLayer.
-        val phaseStep by remember { derivedStateOf { (phase.value * 8f).toInt() } }
+        val phaseStep by remember(phase) { derivedStateOf { (phase.value * 8f).toInt() } }
         val coarsePhase = phaseStep / 8f
 
         repeat(visible) { slot ->
@@ -464,6 +453,8 @@ private fun YtFanBadge(modifier: Modifier = Modifier) {
 }
 
 private const val VISIBLE_CARDS = 7
+private const val FAN_ORBIT_MS = 18_000L
+private const val FLOW_LOOP_MS = 9_500L
 
 /**
  * "Sonic Flow": one tap starts a queue ordered by feel. The wave draws the actual route
@@ -503,18 +494,10 @@ fun SonicFlowCard(
         label = "flowTint",
     )
 
-    val flowProgress: androidx.compose.runtime.State<Float> = if (animate) {
-        rememberInfiniteTransition(label = "flow").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 9_500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "flowProgress",
-        )
+    val flowProgress: State<Float> = if (animate) {
+        rememberPausableTurn(periodMillis = FLOW_LOOP_MS)
     } else {
-        remember { mutableStateOf(0.72f) }
+        remember { mutableFloatStateOf(0.72f) }
     }
 
     val points = remember(route) { flowPoints(route) }

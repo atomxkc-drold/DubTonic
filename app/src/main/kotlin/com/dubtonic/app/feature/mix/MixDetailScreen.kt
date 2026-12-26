@@ -1,5 +1,7 @@
 package com.dubtonic.app.feature.mix
 
+import androidx.activity.compose.BackHandler
+
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -73,6 +75,7 @@ fun MixDetailScreen(
     viewModel: MixViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val chrome = LocalChrome.current

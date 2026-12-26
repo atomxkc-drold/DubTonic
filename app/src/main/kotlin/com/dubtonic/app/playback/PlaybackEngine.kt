@@ -117,10 +117,20 @@ class PlaybackEngine @Inject constructor(
         // other thread, so every settings write that touches the player stays on Main.
         settingsJob = scope.launch(Dispatchers.Main.immediate) {
             launch {
+                // Compatibility mode must win over the equalizer, even when the user edits
+                // a band while the bypass is switched on.
                 settings.settings
-                    .map { it.playback.equalizer }
+                    .map { it.playback.audioCompatibilityMode to it.playback.equalizer }
                     .distinctUntilChanged()
-                    .collect(equalizer::update)
+                    .collect { (compatibilityOn, equalizerSettings) ->
+                        equalizer.update(
+                            if (compatibilityOn) {
+                                EqualizerSettings(enabled = false)
+                            } else {
+                                equalizerSettings
+                            },
+                        )
+                    }
             }
             launch {
                 settings.settings

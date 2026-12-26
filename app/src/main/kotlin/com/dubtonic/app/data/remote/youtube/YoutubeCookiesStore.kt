@@ -33,6 +33,9 @@ class YoutubeCookiesStore @Inject constructor(
     private val _accountName = MutableStateFlow(preferences.getString(KEY_ACCOUNT_NAME, null))
     val accountName: StateFlow<String?> = _accountName.asStateFlow()
 
+    private val _accountAvatar = MutableStateFlow(preferences.getString(KEY_ACCOUNT_AVATAR, null))
+    val accountAvatar: StateFlow<String?> = _accountAvatar.asStateFlow()
+
     /** One-time import for adb-driven testing and restoring an encrypted backup. */
     fun importDropFileIfPresent() {
         val file = File(context.filesDir, DROP_FILE)
@@ -48,37 +51,51 @@ class YoutubeCookiesStore @Inject constructor(
 
     fun hasSession(): Boolean = cookieHeader() != null
 
-    fun save(cookies: String, accountName: String?) {
+    fun save(cookies: String, accountName: String?, accountAvatar: String? = null) {
         val normalized = normalizeSet(cookies)
         if (normalized.isBlank()) return
         preferences.edit()
             .putString(KEY_COOKIES, normalized)
             .putString(KEY_ACCOUNT_NAME, accountName)
+            .putString(KEY_ACCOUNT_AVATAR, accountAvatar)
             .apply()
         _connected.value = true
         _accountName.value = accountName
+        _accountAvatar.value = accountAvatar
     }
 
-    fun saveAccountName(name: String?) {
-        preferences.edit().putString(KEY_ACCOUNT_NAME, name).apply()
+    fun saveAccountProfile(name: String?, avatarUrl: String?) {
+        preferences.edit()
+            .putString(KEY_ACCOUNT_NAME, name)
+            .putString(KEY_ACCOUNT_AVATAR, avatarUrl)
+            .apply()
         _accountName.value = name
+        _accountAvatar.value = avatarUrl
     }
 
     fun clear() {
         preferences.edit()
             .remove(KEY_COOKIES)
             .remove(KEY_ACCOUNT_NAME)
+            .remove(KEY_ACCOUNT_AVATAR)
             .apply()
         _connected.value = false
         _accountName.value = null
+        _accountAvatar.value = null
     }
 
     /**
      * SAPISIDHASH authorization. Google derives the hash from the SAPISID cookie, the
      * current Unix time and the origin; the timestamp bucket is valid for a few minutes.
      */
-    fun authorization(origin: String = ORIGIN): String? {
-        val cookies = cookieHeader() ?: return null
+    fun authorization(origin: String = ORIGIN): String? =
+        cookieHeader()?.let { authorizationFor(it, origin) }
+
+    /**
+     * SAPISIDHASH for a raw cookie header. Used both for stored sessions and for
+     * validating a pasted export before it is saved, so the two paths cannot drift.
+     */
+    fun authorizationFor(cookies: String, origin: String = ORIGIN): String? {
         val sapisid = cookieValue(cookies, "SAPISID")
             ?: cookieValue(cookies, "__Secure-3PASID")
             ?: return null
@@ -124,6 +141,13 @@ class YoutubeCookiesStore @Inject constructor(
                 return@forEach
             }
             val source = trimmed.removePrefix("#HttpOnly_")
+                .let { line ->
+                    if (line.startsWith("Cookie:", ignoreCase = true)) {
+                        line.substringAfter(':').trim()
+                    } else {
+                        line
+                    }
+                }
             source.split(';').forEach { part ->
                 val index = part.indexOf('=')
                 if (index <= 0) return@forEach
@@ -168,6 +192,7 @@ class YoutubeCookiesStore @Inject constructor(
         private const val FALLBACK_PREFS_NAME = "youtube_session"
         private const val KEY_COOKIES = "cookies"
         private const val KEY_ACCOUNT_NAME = "account_name"
+        private const val KEY_ACCOUNT_AVATAR = "account_avatar"
         private const val KEY_VISITOR_DATA = "visitor_data"
         private const val DROP_FILE = "youtube_cookies.txt"
     }

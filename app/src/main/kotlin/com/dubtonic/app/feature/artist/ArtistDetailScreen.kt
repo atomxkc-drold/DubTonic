@@ -1,12 +1,21 @@
 package com.dubtonic.app.feature.artist
 
+import androidx.activity.compose.BackHandler
+
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.annotation.DrawableRes
+import com.dubtonic.app.domain.stream.CustomStreamKind
+import com.dubtonic.app.domain.stream.CustomStreamLink
+import com.dubtonic.app.domain.stream.customStreamUrl
 import com.dubtonic.app.domain.stream.streamUrl
 import com.dubtonic.app.domain.stream.StreamPlatform
 import com.dubtonic.app.domain.stream.StreamDestination
+import com.dubtonic.app.ui.components.StreamLinkIcon
+import android.widget.Toast
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.ModalBottomSheet
@@ -290,9 +299,9 @@ class ArtistDetailViewModel @Inject constructor(
         if (!imageCache.containsKey(id)) {
             viewModelScope.launch {
                 val url = runCatching {
-                    api.getArtistInfo(urls.rest("getArtistInfo2"), id).validated().artistInfo2
-                        ?.let { it.largeImageUrl ?: it.mediumImageUrl ?: it.smallImageUrl }
-                        ?.takeIf { it.isNotBlank() }
+                    val info = api.getArtistInfo(urls.rest("getArtistInfo2"), id).validated().artistInfo2
+                    listOf(info?.largeImageUrl, info?.mediumImageUrl, info?.smallImageUrl)
+                        .firstOrNull { !it.isNullOrBlank() }
                 }.getOrNull()
                 imageCache[id] = url
                 if (artistId.value == id) remoteImage.value = url
@@ -361,6 +370,7 @@ fun ArtistDetailScreen(
     viewModel: ArtistDetailViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val artist by viewModel.artist.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
@@ -405,6 +415,11 @@ fun ArtistDetailScreen(
                         artist = artist,
                         streamPlatforms = if (streamLinks.enabled) {
                             StreamPlatform.entries.filter { it in streamLinks.platforms }
+                        } else {
+                            emptyList()
+                        },
+                        customLinks = if (streamLinks.enabled) {
+                            streamLinks.customLinks
                         } else {
                             emptyList()
                         },
@@ -632,6 +647,7 @@ private fun ArtistAbout(
 private fun ArtistHero(
     artist: Artist?,
     streamPlatforms: List<StreamPlatform>,
+    customLinks: List<CustomStreamLink>,
     artworkUri: Uri?,
     albumCount: Int,
     trackCount: Int,
@@ -669,8 +685,12 @@ private fun ArtistHero(
                 GlassPillText("SHUFFLE")
             }
         }
-        if (streamPlatforms.isNotEmpty()) {
-            StreamLinkRow(artistName = artist?.name.orEmpty(), platforms = streamPlatforms)
+        if (streamPlatforms.isNotEmpty() || customLinks.isNotEmpty()) {
+            StreamLinkRow(
+                artistName = artist?.name.orEmpty(),
+                platforms = streamPlatforms,
+                customLinks = customLinks,
+            )
         }
     }
 }
@@ -684,18 +704,20 @@ private fun StreamPlatform.logoRes(): Int = when (this) {
     StreamPlatform.AMAZON_MUSIC -> R.drawable.logo_amazon_music
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun StreamLinkRow(
     artistName: String,
     platforms: List<StreamPlatform>,
+    customLinks: List<CustomStreamLink>,
 ) {
     val chrome = LocalChrome.current
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
     var chosen by remember { mutableStateOf<StreamPlatform?>(null) }
-    Row(
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         platforms.forEach { platform ->
             Box(
@@ -712,6 +734,58 @@ private fun StreamLinkRow(
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(44.dp).clip(CircleShape),
+                )
+            }
+        }
+        customLinks.forEach { link ->
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        when (link.kind) {
+                            CustomStreamKind.APP -> {
+                                val launch = context.packageManager
+                                    .getLaunchIntentForPackage(link.target)
+                                    ?.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                if (launch != null) {
+                                    runCatching { context.startActivity(launch) }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                "${link.label} could not be opened",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "${link.label} is not installed",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                            CustomStreamKind.WEB -> {
+                                val url = customStreamUrl(link.target, artistName)
+                                runCatching { uriHandler.openUri(url) }
+                                    .onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            "Could not open ${link.label}",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                            }
+                        }
+                    }
+                    .semantics { contentDescription = "${link.label} link" },
+                contentAlignment = Alignment.Center,
+            ) {
+                StreamLinkIcon(
+                    link = link,
+                    size = 44.dp,
+                    fallbackInk = chrome.ink,
+                    fallbackBackground = chrome.ink.copy(alpha = 0.08f),
                 )
             }
         }

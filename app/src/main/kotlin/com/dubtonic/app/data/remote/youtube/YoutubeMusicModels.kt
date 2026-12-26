@@ -35,6 +35,25 @@ data class YoutubeShelf(
     val playlists: List<YoutubePlaylist> = emptyList(),
 )
 
+/** Signed-in Google account name and profile photo from YouTube Music. */
+data class YoutubeAccount(
+    val name: String?,
+    val avatarUrl: String? = null,
+)
+
+/** One mood/genre tile from YouTube Music's Explore page. */
+data class YoutubeMood(
+    val title: String,
+    val browseId: String,
+    val params: String,
+)
+
+/** Everything the Explore tab needs: curated shelves plus the mood/genre chips. */
+data class YoutubeExplore(
+    val shelves: List<YoutubeShelf> = emptyList(),
+    val moods: List<YoutubeMood> = emptyList(),
+)
+
 /** A resolved audio stream, ready for ExoPlayer. */
 data class YoutubeAudioStream(
     val url: String,

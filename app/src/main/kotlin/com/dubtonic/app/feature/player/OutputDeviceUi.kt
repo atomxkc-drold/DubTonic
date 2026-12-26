@@ -97,7 +97,7 @@ internal fun DeviceQuickAction(
 
     Box(
         Modifier
-            .size(46.dp)
+            .size(50.dp)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -133,7 +133,7 @@ internal fun DeviceQuickAction(
                 else -> OutputKindGlyph(
                     kind = device.kind,
                     tint = Color.White.copy(alpha = 0.85f),
-                    size = 22.dp,
+                    size = 24.dp,
                 )
             }
         }

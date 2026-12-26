@@ -1,5 +1,7 @@
 package com.dubtonic.app.feature.playlistmaker
 
+import androidx.activity.compose.BackHandler
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -79,10 +82,13 @@ fun PlaylistMakerScreen(
     onOpenPlayer: () -> Unit,
     viewModel: PlaylistMakerViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val savedMixes by viewModel.savedMixes.collectAsStateWithLifecycle()
     val chrome = LocalChrome.current
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     var presetsOpen by remember { mutableStateOf(false) }
+    var savedOpen by remember { mutableStateOf(false) }
     val def = state.definition
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -135,6 +141,26 @@ fun PlaylistMakerScreen(
             }
 
             item {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MakerPill(
+                        label = "Saved mixes (${savedMixes.size})",
+                        selected = false,
+                        onClick = { savedOpen = true },
+                    )
+                    if (state.meta.editingId != null) {
+                        MakerPill(
+                            label = "New mix",
+                            selected = false,
+                            onClick = viewModel::newMix,
+                        )
+                    }
+                }
+            }
+
+            item {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -173,6 +199,14 @@ fun PlaylistMakerScreen(
             }
 
             item {
+                SectionLabel(
+                    index = "02",
+                    title = "Quick rules",
+                    hint = "Shorthand · limit · order",
+                )
+            }
+
+            item {
                 ShorthandField(
                     value = state.meta.shorthand,
                     error = state.meta.shorthandError,
@@ -189,7 +223,10 @@ fun PlaylistMakerScreen(
                         style = MaterialTheme.typography.labelSmall,
                         letterSpacing = 1.2.sp,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         MAX_TRACK_CHOICES.forEach { choice ->
                             MakerPill(
                                 label = choice?.toString() ?: "All",
@@ -197,6 +234,12 @@ fun PlaylistMakerScreen(
                                 onClick = { viewModel.setMaxTracks(choice) },
                             )
                         }
+                        MakerPill(
+                            label = if (state.meta.shufflePreview) "Shuffle preview · On"
+                            else "Shuffle preview · Off",
+                            selected = state.meta.shufflePreview,
+                            onClick = viewModel::toggleShufflePreview,
+                        )
                     }
                 }
             }
@@ -205,7 +248,8 @@ fun PlaylistMakerScreen(
                 SectionLabel(
                     index = "03",
                     title = "Live preview",
-                    hint = if (state.matchCount == 0) "No matches" else "${state.matchCount} tracks",
+                    hint = if (state.matchCount == 0) "No matches"
+                    else trackCountLabel(state.matchCount),
                 )
             }
 
@@ -266,7 +310,23 @@ fun PlaylistMakerScreen(
             },
         )
     }
+
+    if (savedOpen) {
+        SavedMixesSheet(
+            mixes = savedMixes,
+            editingId = state.meta.editingId,
+            onDismiss = { savedOpen = false },
+            onPick = { saved ->
+                viewModel.loadSavedMix(saved)
+                savedOpen = false
+            },
+            onDelete = viewModel::deleteSavedMix,
+        )
+    }
 }
+
+private fun trackCountLabel(count: Int): String =
+    if (count == 1) "1 track" else "$count tracks"
 
 private const val PREVIEW_ROWS = 6
 
@@ -290,7 +350,7 @@ private fun MatchCountBadge(count: Int) {
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
-            text = "$count tracks",
+            text = trackCountLabel(count),
             color = if (warning) BrandYellow else chrome.ink,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
@@ -384,6 +444,9 @@ private fun RuleEditorSheet(
     }
     var value by remember { mutableStateOf(initial?.value.orEmpty()) }
     var valueTo by remember { mutableStateOf(initial?.valueTo.orEmpty()) }
+    val validationError = remember(field, operator, value, valueTo) {
+        ruleValidationError(field, operator, value, valueTo)
+    }
 
     fun changeField(next: SmartField) {
         field = next
@@ -430,20 +493,30 @@ private fun RuleEditorSheet(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            if (validationError != null) {
+                Text(
+                    text = validationError,
+                    color = BrandYellow,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
 
             DockPill(
-                label = "Done",
-                primary = true,
+                label = if (validationError == null) "Done" else "Fix the value first",
+                primary = validationError == null,
                 onClick = {
-                    onDone(
-                        SmartRule(
-                            id = initial?.id ?: UUID.randomUUID().toString(),
-                            field = field,
-                            operator = operator,
-                            value = value.trim(),
-                            valueTo = valueTo.trim().takeIf { operator == SmartOperator.BETWEEN },
+                    if (validationError == null) {
+                        onDone(
+                            SmartRule(
+                                id = initial?.id ?: UUID.randomUUID().toString(),
+                                field = field,
+                                operator = operator,
+                                value = value.trim(),
+                                valueTo = valueTo.trim()
+                                    .takeIf { operator == SmartOperator.BETWEEN },
+                            )
                         )
-                    )
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -487,6 +560,121 @@ private fun PresetSheet(
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SavedMixesSheet(
+    mixes: List<com.dubtonic.app.data.smart.SavedSmartMix>,
+    editingId: String?,
+    onDismiss: () -> Unit,
+    onPick: (com.dubtonic.app.data.smart.SavedSmartMix) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    val chrome = LocalChrome.current
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        LazyColumn(
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                Text(
+                    text = "SAVED MIXES",
+                    color = chrome.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                    letterSpacing = 1.2.sp,
+                )
+            }
+            if (mixes.isEmpty()) {
+                item {
+                    Text(
+                        text = "No saved mixes yet. Build rules and tap Save Mix.",
+                        color = chrome.muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            items(mixes, key = { it.id }) { saved ->
+                val def = saved.definition
+                val ruleCount = def.groups.sumOf { it.rules.size }
+                val groupCount = def.groups.size
+                val current = saved.id == editingId
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            (if (current) chrome.accent.copy(alpha = 0.16f)
+                            else chrome.ink.copy(alpha = 0.07f))
+                                .pillOpacity(LocalPillTransparency.current),
+                        )
+                        .clickable { onPick(saved) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = def.name.ifBlank { "Untitled mix" },
+                            color = chrome.ink,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${def.scope.label} · ${
+                                if (groupCount == 1) "1 group" else "$groupCount groups"
+                            } · ${
+                                if (ruleCount == 1) "1 rule" else "$ruleCount rules"
+                            } · ${
+                                def.maxTracks?.let { "max $it" } ?: "unlimited"
+                            }",
+                            color = chrome.muted,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable { onDelete(saved.id) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Delete saved mix",
+                            tint = chrome.muted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+private fun ruleValidationError(
+    field: SmartField,
+    operator: SmartOperator,
+    value: String,
+    valueTo: String,
+): String? {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return "Enter a value."
+    if (operator == SmartOperator.REGEX) {
+        return runCatching { Regex(trimmed) }.exceptionOrNull()?.let { "Invalid regex: ${it.message}" }
+    }
+    if (field.kind == FieldKind.NUMBER) {
+        val lower = trimmed.toDoubleOrNull() ?: return "Enter a number."
+        if (operator == SmartOperator.BETWEEN) {
+            val upper = valueTo.trim().toDoubleOrNull() ?: return "Enter an upper bound number."
+            if (upper < lower) return "Upper bound must be at least the lower bound."
+        }
+    }
+    return null
 }
 
 private fun allowedOperators(field: SmartField): List<SmartOperator> =

@@ -27,6 +27,7 @@ import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.ui.chrome.BrandBlue
 import com.dubtonic.app.ui.chrome.BrandGold
 import com.dubtonic.app.ui.chrome.BrandYellow
+import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.icons.YtMusicMark
 import com.dubtonic.app.ui.theme.PillShape
@@ -89,15 +90,18 @@ fun SourcePill(
         resolved == PlaybackSource.SUBSONIC -> "SERVER"
         else -> "YouTube Music"
     }
+    val dark = LocalChrome.current.dark
     val background = when {
         isDownloaded -> BrandBlue
         resolved == PlaybackSource.LOCAL -> BrandBlue
         resolved == PlaybackSource.SUBSONIC -> BrandGold
+        // The wordmark capsule is white in light mode; in dark mode it becomes a dark
+        // charcoal pill so it sits with the rest of the dark chrome.
+        dark -> Color(0xFF23262E)
         else -> Color.White
     }
     val ink = when {
-        // White YT Music capsule needs dark ink; the blue/yellow capsules need light ink.
-        resolved == PlaybackSource.YT_MUSIC -> Color.Black
+        resolved == PlaybackSource.YT_MUSIC -> if (dark) Color.White else Color.Black
         resolved == PlaybackSource.SUBSONIC && !isDownloaded -> Color.Black
         else -> Color.White
     }

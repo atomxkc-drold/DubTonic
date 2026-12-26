@@ -1,6 +1,7 @@
 package com.dubtonic.app.core.di
 
 import android.content.Context
+import com.dubtonic.app.BuildConfig
 import com.dubtonic.app.data.remote.AudioDbApi
 import com.dubtonic.app.data.remote.CoverArtArchiveApi
 import com.dubtonic.app.data.remote.ItunesApi
@@ -20,6 +21,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Named
 import javax.inject.Singleton
@@ -27,8 +29,10 @@ import kotlinx.serialization.json.Json
 import okhttp3.Cache
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
@@ -80,7 +84,8 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideRetrofit(client: OkHttpClient, json: Json): Retrofit = Retrofit.Builder()        .baseUrl("https://localhost/")
+    fun provideRetrofit(client: OkHttpClient, json: Json): Retrofit = Retrofit.Builder()
+        .baseUrl("https://localhost/")
         .client(client)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
@@ -101,7 +106,6 @@ object NetworkModule {
     fun provideImageOkHttpClient(
         authInterceptor: SubsonicAuthInterceptor,
         privacyGate: PrivacyGateInterceptor,
-        cache: Cache,
         pool: ConnectionPool,
     ): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(privacyGate)
@@ -114,7 +118,9 @@ object NetworkModule {
         }
         .addInterceptor(authInterceptor)
         .connectionPool(pool)
-        .cache(cache)
+        // Coil owns the artwork disk cache; keeping a second OkHttp cache here wrote every
+        // cover to disk twice and doubled cache maintenance. Stream the bytes straight through.
+        .cache(null)
         // A fast fling can queue dozens of covers; cap them so artwork never starves the
         // metadata calls that are building the screen.
         .dispatcher(
@@ -172,20 +178,34 @@ object NetworkModule {
     @Named(YOUTUBE_CLIENT)
     fun provideYoutubeClient(
         privacyGate: PrivacyGateInterceptor,
-        pool: ConnectionPool,
     ): OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(privacyGate)
-        .connectionPool(pool)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        // Dedicated pool so cover art / Subsonic traffic never evicts the hot HTTP/2
+        // connection to music.youtube.com, and several home/explore/library/player calls can
+        // multiplex at once.
+        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequests = 24
+                maxRequestsPerHost = 12
+            },
+        )
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .pingInterval(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
     const val YOUTUBE_CLIENT = "youtube_data"
 
     /**
-     * MusicBrainz wants an identifiable client and throttles per IP; Wikipedia rides along on
-     * the same pool. Both are keyless, and the privacy gate still applies.
+     * MusicBrainz asks for an identifiable client with a contact URL and caps traffic at one
+     * request a second. Its search endpoint also sits behind a global rate limiter that answers
+     * `503` with `Retry-After: 1` whenever the shared pool is busy, so every keyless metadata
+     * host gets a bounded retry that honours that header instead of treating it as offline.
+     * Wikipedia, iTunes, Last.fm, LRCLIB and TheAudioDB ride along on the same pool; the privacy
+     * gate still applies to all of them.
      */
     @Provides
     @Singleton
@@ -198,15 +218,61 @@ object NetworkModule {
         .addInterceptor { chain ->
             chain.proceed(
                 chain.request().newBuilder()
-                    .header("User-Agent", "DubTonic/0.1.0 ( self-hosted music player )")
+                    .header(
+                        "User-Agent",
+                        "DubTonic/${BuildConfig.VERSION_NAME} " +
+                            "( https://github.com/atomxkc-drold/DubTonic )",
+                    )
                     .build(),
             )
         }
+        .addInterceptor(RetryAfterInterceptor(RETRY_AFTER_HOSTS))
         .connectionPool(pool)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
+
+    /** Keyless metadata hosts that rate-limit with 503/429 plus a Retry-After header. */
+    private val RETRY_AFTER_HOSTS = setOf(
+        "musicbrainz.org",
+        "coverartarchive.org",
+        "lrclib.net",
+    )
+
+    /**
+     * Re-sends a throttled GET a few times, waiting what the server asks (clamped to 1..10 s),
+     * so a transient global rate-limit reply does not read as "service unavailable".
+     */
+    private class RetryAfterInterceptor(
+        private val hosts: Set<String>,
+        private val maxAttempts: Int = 5,
+    ) : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            if (request.method != "GET" || request.url.host !in hosts) {
+                return chain.proceed(request)
+            }
+            var attempt = 0
+            while (true) {
+                val response = chain.proceed(request)
+                attempt++
+                if ((response.code != 503 && response.code != 429) || attempt >= maxAttempts) {
+                    return response
+                }
+                val waitSeconds = response.header("Retry-After")?.trim()?.toLongOrNull()
+                    ?.coerceIn(1L, 10L)
+                    ?: 1L
+                response.close()
+                try {
+                    Thread.sleep(waitSeconds * 1_000L + 150L)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException("Interrupted while waiting to retry ${request.url}", interrupted)
+                }
+            }
+        }
+    }
 
     @Provides
     @Singleton

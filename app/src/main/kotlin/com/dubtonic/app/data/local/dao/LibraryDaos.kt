@@ -30,6 +30,10 @@ interface AlbumDao {
     @Query("UPDATE albums SET lastSyncedAtMs = :now WHERE lastSyncedAtMs = 0")
     suspend fun markAllSynced(now: Long)
 
+    /** Clears every album sync stamp so the next sync re-crawls their full song metadata. */
+    @Query("UPDATE albums SET lastSyncedAtMs = 0")
+    suspend fun resetAllSynced()
+
     /**
      * Marks every album without tracks as never synced, so a sync interrupted halfway
      * resumes with those albums instead of treating the metadata row as finished work.

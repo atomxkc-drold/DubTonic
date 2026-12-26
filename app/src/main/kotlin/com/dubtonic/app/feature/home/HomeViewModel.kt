@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.media3.datasource.cache.SimpleCache
 import com.dubtonic.app.core.model.Playlist
 import com.dubtonic.app.core.model.Track
+import com.dubtonic.app.core.model.withoutExactDuplicates
 import com.dubtonic.app.data.local.LocalLibraryRepository
 import com.dubtonic.app.data.local.LocalLibraryState
 import com.dubtonic.app.data.local.toTrack
@@ -77,9 +78,11 @@ private class ArtistAccumulator(
 
 private const val LOCAL_ARTIST_PREFIX = "local-artist:"
 
+private val whitespaceRun = Regex("\\s+")
+
 /** Case/space-insensitive key so "This Curse", "THIS CURSE" and "This  Curse" merge. */
 internal fun artistKey(name: String): String =
-    name.trim().lowercase().replace(Regex("\\s+"), " ")
+    whitespaceRun.replace(name.trim().lowercase(), " ")
 
 data class HomeArtistGroups(
     val mostPlayed: List<HomeArtist> = emptyList(),
@@ -150,7 +153,9 @@ class HomeViewModel @Inject constructor(
             )
             .take(TOP_RATED_SIZE)
             .map { it.first }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val playlists: StateFlow<List<Playlist>> = repository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -221,14 +226,25 @@ class HomeViewModel @Inject constructor(
         _mixSeed.value = Random.nextLong()
     }
 
+    private val hiddenTrackKeys: Flow<Set<String>> =
+        settingsRepository.settings
+            .map { it.library.hiddenTrackKeys }
+            .distinctUntilChanged()
+
     /** Server library plus the files on this phone, one row per logical song. */
     private val libraryWithLocal: Flow<List<Track>> = combine(
         tracks,
         localLibrary.state,
-    ) { server, local ->
-        (server + local.tracks.map { it.toTrack() })
+        hiddenTrackKeys,
+    ) { server, local, hidden ->
+        val visibleLocal = local.tracks
+            .filterNot { localTrackHidden(it, hidden) }
+            .map { it.toTrack() }
+        (server + visibleLocal)
             .distinctBy { it.canonicalId ?: it.id }
+            .withoutExactDuplicates()
     }
+        .flowOn(Dispatchers.Default)
 
     /**
      * Artist rail: most played, loved, and never started, each with its portrait.
@@ -346,7 +362,28 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlbumColors())
 
     /** On-device files, so Home can show the local side of the collection. */
-    val local: StateFlow<LocalLibraryState> = localLibrary.state
+    val local: StateFlow<LocalLibraryState> = combine(
+        localLibrary.state,
+        hiddenTrackKeys,
+    ) { state, hidden ->
+        if (hidden.isEmpty()) {
+            state
+        } else {
+            state.copy(tracks = state.tracks.filterNot { localTrackHidden(it, hidden) })
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalLibraryState())
+
+    private fun localTrackHidden(
+        track: com.dubtonic.app.data.local.LocalTrack,
+        hidden: Set<String>,
+    ): Boolean = track.uri in hidden ||
+        track.canonicalId in hidden ||
+        com.dubtonic.app.core.model.exactDuplicateKeyOf(
+            track.title,
+            track.artist,
+            track.album,
+            track.durationMs,
+        ) in hidden
 
     init {
         connection.connect()

@@ -15,6 +15,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -26,6 +29,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -37,6 +42,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -49,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -111,9 +118,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import androidx.media3.common.Player
-import android.content.Intent
-import android.widget.Toast
-import androidx.core.content.FileProvider
 import java.io.File
 import com.dubtonic.app.BuildConfig
 import com.dubtonic.app.R
@@ -122,11 +126,15 @@ import com.dubtonic.app.core.model.PlaybackSource
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.local.LocalTrack
 import com.dubtonic.app.domain.settings.AudioCodec
+import com.dubtonic.app.feature.hints.hintAnchor
+import com.dubtonic.app.feature.metadata.MetadataEditorSheet
 import com.dubtonic.app.feature.playlist.AddToPlaylistSheet
 import com.dubtonic.app.feature.youtube.DownloadAppsDialog
 import com.dubtonic.app.feature.youtube.DownloadAppsPopup
+import com.dubtonic.app.feature.youtube.YoutubeVideoPlayerSheet
 import com.dubtonic.app.feature.youtube.rememberDownloadApps
 import com.dubtonic.app.playback.audio.AudioLevelTap
+import com.dubtonic.app.ui.chrome.AmbientTopWash
 import com.dubtonic.app.ui.chrome.BrandBlue
 import com.dubtonic.app.ui.chrome.BrandYellow
 import com.dubtonic.app.ui.chrome.ConnectionPing
@@ -140,13 +148,20 @@ import com.dubtonic.app.ui.icons.MoreStyleIcon
 import com.dubtonic.app.ui.icons.PlayerIcons
 import com.dubtonic.app.ui.image.AlbumColors
 import com.dubtonic.app.ui.theme.PillShape
+import androidx.compose.runtime.State
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.sin
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -190,6 +205,9 @@ fun NowPlayingScreen(
             download?.trackId == track?.id
         )
     val localTrack by viewModel.localTrack.collectAsStateWithLifecycle()
+    val editableUri = track?.localUri?.takeIf { it.isNotBlank() } ?: localTrack?.uri
+    val editableCodec = track?.format?.takeIf { it.isNotBlank() } ?: localTrack?.codec.orEmpty()
+    val editableArtwork = track?.coverArtId?.takeIf { it.isNotBlank() } ?: localTrack?.artworkUri
     val backdropSave by viewModel.backdropSave.collectAsStateWithLifecycle()
     val outputDevice by viewModel.outputDevice.collectAsStateWithLifecycle()
     val deviceProfiles by viewModel.deviceProfiles.collectAsStateWithLifecycle()
@@ -219,6 +237,15 @@ fun NowPlayingScreen(
         ?: AudioSourceType.youtubeVideoId(playback.trackId)
     val downloadApps = rememberDownloadApps(appSettings.youtube.downloadApps)
     val context = LocalContext.current
+    // Prefer the patched ad-free YouTube app (Morphe/ReVanced, backed by microG) for video
+    // playback when it is installed; fall back to the in-app IFrame sheet otherwise.
+    val patchedYoutubePackage = remember(context) {
+        listOf("app.morphe.android.youtube", "app.revanced.android.youtube").firstOrNull { pkg ->
+            runCatching {
+                context.packageManager.getPackageInfo(pkg, 0).applicationInfo?.enabled == true
+            }.getOrDefault(false)
+        }
+    }
     var menuOpen by remember { mutableStateOf(false) }
     var showTechInfo by remember { mutableStateOf(false) }
     var showAddToPlaylist by remember { mutableStateOf(false) }
@@ -226,8 +253,22 @@ fun NowPlayingScreen(
     var showLinks by remember { mutableStateOf(false) }
     var showRelated by remember { mutableStateOf(false) }
     var showFfmpeg by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
+    var showMetadataEditor by remember { mutableStateOf(false) }
     var editingLayout by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
+    var showVideoPlayer by remember { mutableStateOf(false) }
+    var audioPausedForVideo by remember { mutableStateOf(false) }
+    val externalVideoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (audioPausedForVideo && !viewModel.playback.value.isPlaying) {
+            audioPausedForVideo = false
+            viewModel.playPause()
+        } else {
+            audioPausedForVideo = false
+        }
+    }
     var showDownloadApps by remember { mutableStateOf(false) }
     var showDownloadAppsEditor by remember { mutableStateOf(false) }
     var showOutputList by remember { mutableStateOf(false) }
@@ -238,6 +279,7 @@ fun NowPlayingScreen(
         if (showFfmpeg) viewModel.loadFfmpegVersion()
     }
     BackHandler(enabled = editingLayout) { editingLayout = false }
+    BackHandler(enabled = !editingLayout) { onBack() }
     val savingText = stringResource(R.string.backdrop_saving)
     val savedText = stringResource(R.string.backdrop_saved)
     val failedText = stringResource(R.string.backdrop_save_failed)
@@ -294,10 +336,19 @@ fun NowPlayingScreen(
     // leaves only a hair of margin, starting at the physical top edge instead of below the
     // status bar; Medium is a comfortable step down; Small keeps a wide margin.
     val artworkSize = appSettings.ui.nowPlayingArtSize
+    val statusBarVisible = appSettings.systemBars.statusBar.visibleOn(nowPlaying = true)
+    val navBarVisible = appSettings.systemBars.navigationBar.visibleOn(nowPlaying = true)
+    // Size presets keep a square 1:1 cover with the exact same inset on all four sides;
+    // only the corner radius scales with the card.
     val artMargin = when (artworkSize) {
-        0 -> 34.dp
-        2 -> 4.dp
-        else -> 14.dp
+        0 -> 40.dp
+        2 -> 0.dp
+        else -> 16.dp
+    }
+    val artCorner = when (artworkSize) {
+        0 -> 20.dp
+        2 -> 36.dp
+        else -> 28.dp
     }
     val accent = colors.primary
     val useDefaultIcons = appSettings.nowPlayingLayout.useDefaultIcons
@@ -341,6 +392,11 @@ fun NowPlayingScreen(
         Box(Modifier.fillMaxSize()) {
             ArtworkBackdrop(playback.artworkUri, uiSettings.backdropBlurRadiusDp)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.46f)))
+            AmbientTopWash(
+                primary = colors.primary,
+                secondary = colors.secondary,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         // The whole player becomes a card: it follows a downward pull, rounds its corners
         // and shrinks away instead of vanishing under a fade. Upward pulls rubber-band a
@@ -456,35 +512,98 @@ fun NowPlayingScreen(
                 Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.Start,
             ) {
-            // A card with rounded corners that ends just above the title. Every size sits
-            // below the status bar; Large only trims the side margin so it nearly touches the
-            // screen edges.
-            Box(
+            // Rounded 1:1 artwork is aligned to the top edge so it completely covers the
+            // status bar area (no status-bar inset or top margin). Side/bottom margins
+            // still follow the size preset; Large has no margins at all.
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .statusBarsPadding()
-                    .padding(start = artMargin, end = artMargin, top = 2.dp),
+                    .padding(
+                        start = artMargin,
+                        end = artMargin,
+                        top = 0.dp,
+                        bottom = artMargin,
+                    ),
             ) {
+                val side = maxWidth
                 AlbumArtCard(
                     artworkUri = playback.artworkUri,
                     fadeFraction = artBottomFade(uiSettings.backdropBlurRadiusDp),
                     favorite = track?.isFavorite == true,
                     onClick = viewModel::playPause,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.size(side),
+                    cornerRadius = artCorner,
                 )
+                // YouTube video shortcut overlaid on the lower-right corner of the cover for
+                // YouTube Music tracks: the dark "Watch on YouTube" badge in dark mode and the
+                // light "YouTube" badge in light mode.
+                if (youtubeVideoId != null) {
+                    val badgePainter = painterResource(
+                        if (chrome.dark) R.drawable.yt_music_badge_dark else R.drawable.yt_music_badge_light,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(14.dp)
+                            .clickable {
+                                val seconds = (viewModel.positionMs.value / 1000L)
+                                    .coerceAtLeast(0L)
+                                if (playback.isPlaying) {
+                                    viewModel.playPause()
+                                    audioPausedForVideo = true
+                                }
+                                val pkg = patchedYoutubePackage
+                                if (pkg != null) {
+                                    val intent = android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse("vnd.youtube:$youtubeVideoId?t=$seconds"),
+                                    ).apply {
+                                        setPackage(pkg)
+                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching { externalVideoLauncher.launch(intent) }
+                                        .onFailure { showVideoPlayer = true }
+                                } else {
+                                    showVideoPlayer = true
+                                }
+                            }
+                            .semantics {
+                                contentDescription = "Play video on YouTube"
+                            },
+                    ) {
+                        Image(
+                            painter = badgePainter,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .height(24.dp)
+                                .aspectRatio(
+                                    badgePainter.intrinsicSize.width / badgePainter.intrinsicSize.height,
+                                ),
+                        )
+                    }
+                }
             }
 
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                    .weight(1f)
+                    .then(if (navBarVisible) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(
+                        start = 24.dp,
+                        end = 24.dp,
+                        top = 8.dp,
+                        bottom = 0.dp,
+                    ),
             ) {
 
             // Movable Now Playing sections. The order is persisted in
             // AppSettings.nowPlayingLayout and edited from the 3-dot menu.
             val titleSection: @Composable () -> Unit = {
+                val lyricsInQuickActions =
+                    "lyrics" in appSettings.nowPlayingLayout.actions ||
+                        "ffmpeg" in appSettings.nowPlayingLayout.actions
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -495,13 +614,31 @@ fun NowPlayingScreen(
                     Box(Modifier.weight(1f, fill = false)) {
                         TextPill(
                             text = playback.title.ifBlank { "Nothing playing" },
-                            fontSize = 23.sp,
+                            fontSize = 25.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                         )
                     }
                             }
-                            "lyrics" -> Unit
+                            "lyrics" -> if (!lyricsInQuickActions) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .semantics { contentDescription = "Lyrics" }
+                                        .clickable(enabled = track != null) {
+                                            showLyrics = true
+                                            viewModel.loadLyrics()
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        painter = painterResource(R.drawable.lyrics_scroll_3d),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(38.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -518,7 +655,7 @@ fun NowPlayingScreen(
                 ) {
                     TextPill(
                         text = subtitle(playback.artist, playback.album),
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         color = Color.White.copy(alpha = 0.78f),
                         maxLines = 1,
                     )
@@ -581,8 +718,9 @@ fun NowPlayingScreen(
                                 playing = playback.isPlaying,
                                 source = playback.effectiveSource,
                                 animate = !uiSettings.reducedMotion,
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(42.dp).hintAnchor("player.ring"),
                                 fallbackColor = accent,
+                                onClick = { showEqualizer = true },
                             )
                             "ping" -> if (!youtubeTrack) {
                                 ConnectionPing(health = serverHealth)
@@ -648,7 +786,7 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(2.dp))
             }
 
             val scrubberSection: @Composable () -> Unit = {
@@ -658,19 +796,15 @@ fun NowPlayingScreen(
                     trackId = playback.trackId,
                     isPlaying = playback.isPlaying,
                     accent = accent,
-                    style = if (useDefaultIcons) {
-                        "WAVEFORM"
-                    } else {
-                        appSettings.nowPlayingLayout.seekStyle
-                    },
+                    style = appSettings.nowPlayingLayout.seekStyle,
                     onSeek = viewModel::seekToFraction,
                 )
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(6.dp))
             }
 
             val actionIds = setOf(
-                "ffmpeg", "download", "playlist", "device", "more",
+                "edit", "ffmpeg", "download", "playlist", "device", "more",
                 "mix", "lyrics", "favorite",
             )
             fun favoriteIcon(favorite: Boolean): ImageVector = when {
@@ -681,6 +815,18 @@ fun NowPlayingScreen(
             }
             val renderAction: @Composable (String) -> Unit = { item ->
                 when (item) {
+    "edit" -> {
+                        QuickAction(
+                            icon = Icons.Filled.Edit,
+                            description = if (editableUri != null) {
+                                "Edit metadata"
+                            } else {
+                                "Edit metadata (local files only)"
+                            },
+                            enabled = editableUri != null,
+                            onClick = { showMetadataEditor = true },
+                        )
+                    }
     "download" -> {
                         if (useDefaultIcons) {
                             QuickAction(
@@ -729,7 +875,7 @@ fun NowPlayingScreen(
                         } else {
                             Box(
                                 Modifier
-                                    .size(46.dp)
+                                    .size(54.dp)
                                     .clip(CircleShape)
                                     .graphicsLayer { alpha = if (track != null) 1f else 0.35f }
                                     .semantics { contentDescription = "Add to playlist" }
@@ -740,7 +886,7 @@ fun NowPlayingScreen(
                             ) {
                                 PlaylistStyleIcon(
                                     style = appSettings.nowPlayingLayout.playlistIconStyle,
-                                    size = 46.dp,
+                                    size = 54.dp,
                                 )
                             }
                         }
@@ -763,7 +909,7 @@ fun NowPlayingScreen(
                             } else {
                                 Box(
                                     Modifier
-                                        .size(46.dp)
+                                        .size(54.dp)
                                         .clip(CircleShape)
                                         .semantics { contentDescription = "More options" }
                                         .clickable { menuOpen = true },
@@ -771,7 +917,7 @@ fun NowPlayingScreen(
                                 ) {
                                     MoreStyleIcon(
                                         style = appSettings.nowPlayingLayout.moreIconStyle,
-                                        size = 46.dp,
+                                        size = 54.dp,
                                     )
                                 }
                             }
@@ -820,49 +966,17 @@ fun NowPlayingScreen(
                                     menuOpen = false
                                     editingLayout = true
                                 },
-                                canEditMetadata = !track?.localUri.isNullOrBlank(),
-                                onEditMetadata = {
-                                    val raw = track?.localUri.orEmpty()
-                                    val uri = runCatching {
-                                        if (raw.startsWith("file:")) {
-                                            val path = android.net.Uri.parse(raw).path
-                                                ?: error("No file path")
-                                            FileProvider.getUriForFile(
-                                                context,
-                                                "${BuildConfig.APPLICATION_ID}.files",
-                                                File(path),
-                                            )
+                                canEditMetadata = editableUri != null,
+                                onEditMetadata = { showMetadataEditor = true },
+                                transportStyle = appSettings.nowPlayingLayout.transportStyle,
+                                onTransportStyle = {
+                                    viewModel.setTransportStyle(
+                                        if (appSettings.nowPlayingLayout.transportStyle == "ARC") {
+                                            "CLASSIC"
                                         } else {
-                                            raw.toUri()
-                                        }
-                                    }.getOrNull()
-                                    if (uri == null) {
-                                        Toast.makeText(
-                                            context,
-                                            "Download this song before editing its file",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    } else {
-                                        val intent = Intent(Intent.ACTION_EDIT)
-                                            .setDataAndType(uri, "audio/*")
-                                            .addFlags(
-                                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                                            )
-                                        val chooser = Intent.createChooser(intent, "Edit metadata")
-                                        chooser.addFlags(
-                                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                                        )
-                                        runCatching { context.startActivity(chooser) }
-                                            .onFailure {
-                                                Toast.makeText(
-                                                    context,
-                                                    "No metadata editor found",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                            }
-                                    }
+                                            "ARC"
+                                        },
+                                    )
                                 },
                             )
                         }
@@ -893,8 +1007,7 @@ fun NowPlayingScreen(
                         } else {
                             Box(
                                 Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
+                                    .size(54.dp)
                                     .semantics { contentDescription = "Lyrics" }
                                     .clickable(enabled = track != null) {
                                         showLyrics = true
@@ -902,23 +1015,36 @@ fun NowPlayingScreen(
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                LyricsStyleIcon(
-                                    style = appSettings.nowPlayingLayout.lyricsIconStyle,
-                                    size = 46.dp,
+                                Image(
+                                    painter = painterResource(R.drawable.lyrics_scroll_3d),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(46.dp),
                                 )
                             }
                         }
                     }
                     "favorite" -> {
                         val favorite = track?.isFavorite == true
-                        QuickAction(
-                            icon = favoriteIcon(favorite),
-                            description = if (favorite) "Remove from favorites" else "Add to favorites",
-                            highlighted = favorite,
-                            accent = accent,
-                            enabled = track != null,
-                            onClick = viewModel::toggleFavorite,
-                        )
+                        val description = if (favorite) "Remove from favorites" else "Add to favorites"
+                        if (appSettings.nowPlayingLayout.favoriteStyle == "THUMBS_UP") {
+                            ThumbUpQuickAction(
+                                favorite = favorite,
+                                enabled = track != null,
+                                accent = accent,
+                                contentDescription = description,
+                                onClick = viewModel::toggleFavorite,
+                            )
+                        } else {
+                            QuickAction(
+                                icon = favoriteIcon(favorite),
+                                description = description,
+                                highlighted = favorite,
+                                accent = accent,
+                                enabled = track != null,
+                                onClick = viewModel::toggleFavorite,
+                            )
+                        }
                     }
                 }
             }
@@ -928,11 +1054,15 @@ fun NowPlayingScreen(
                         IconButton(
                             onClick = { showQueue = true },
                             enabled = playback.isConnected,
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(52.dp),
                         ) {
-                            Icon(
-                                PlayerIcons.Queue, "Up next",
-                                tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(24.dp),
+                            Image(
+                                painter = painterResource(R.drawable.queue_3d_icon),
+                                contentDescription = "Up next",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .graphicsLayer { alpha = if (playback.isConnected) 1f else 0.35f },
                             )
                         }
                                 }
@@ -940,11 +1070,11 @@ fun NowPlayingScreen(
                         IconButton(
                             onClick = viewModel::previous,
                             enabled = playback.isConnected,
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(60.dp),
                         ) {
                             Icon(
                                 PlayerIcons.SkipPrevious, stringResource(R.string.cd_skip_previous),
-                                tint = Color.White, modifier = Modifier.size(34.dp),
+                                tint = Color.White, modifier = Modifier.size(38.dp),
                             )
                         }
                                 }
@@ -952,7 +1082,7 @@ fun NowPlayingScreen(
                         YtMusicPlayButton(
                             playing = playback.isPlaying,
                             enabled = playback.isConnected,
-                            size = 72.dp,
+                            size = 82.dp,
                             source = playback.effectiveSource
                                 ?: com.dubtonic.app.core.model.PlaybackSource.YT_MUSIC,
                             parallax = !appSettings.ui.reducedMotion,
@@ -963,11 +1093,11 @@ fun NowPlayingScreen(
                         IconButton(
                             onClick = viewModel::next,
                             enabled = playback.isConnected,
-                            modifier = Modifier.size(56.dp),
+                            modifier = Modifier.size(60.dp),
                         ) {
                             Icon(
                                 PlayerIcons.SkipNext, stringResource(R.string.cd_skip_next),
-                                tint = Color.White, modifier = Modifier.size(34.dp),
+                                tint = Color.White, modifier = Modifier.size(38.dp),
                             )
                         }
                                 }
@@ -975,21 +1105,31 @@ fun NowPlayingScreen(
                         IconButton(
                             onClick = viewModel::toggleFavorite,
                             enabled = track != null,
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(52.dp),
                         ) {
                             val favorite = track?.isFavorite == true
-                            Icon(
-                                imageVector = favoriteIcon(favorite),
-                                contentDescription = stringResource(
-                                    if (favorite) R.string.cd_unfavorite else R.string.cd_favorite,
-                                ),
-                                tint = when {
-                                    track == null -> Color.White.copy(alpha = 0.30f)
-                                    favorite -> accent
-                                    else -> Color.White.copy(alpha = 0.85f)
-                                },
-                                modifier = Modifier.size(24.dp),
+                            val description = stringResource(
+                                if (favorite) R.string.cd_unfavorite else R.string.cd_favorite,
                             )
+                            if (appSettings.nowPlayingLayout.favoriteStyle == "THUMBS_UP") {
+                                ThumbUpMark(
+                                    favorite = favorite,
+                                    enabled = track != null,
+                                    size = 28.dp,
+                                    contentDescription = description,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = favoriteIcon(favorite),
+                                    contentDescription = description,
+                                    tint = when {
+                                        track == null -> Color.White.copy(alpha = 0.30f)
+                                        favorite -> accent
+                                        else -> Color.White.copy(alpha = 0.85f)
+                                    },
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
                         }
                                 }
                 }
@@ -1002,7 +1142,9 @@ fun NowPlayingScreen(
                 ) {
                     appSettings.nowPlayingLayout.actions.forEach { item ->
                         if (item in actionIds) {
-                            renderAction(item)
+                            Box(Modifier.hintAnchor("player.action.$item")) {
+                                renderAction(item)
+                            }
                         } else {
                             renderTransport(item)
                         }
@@ -1013,20 +1155,44 @@ fun NowPlayingScreen(
             }
 
             val transportSection: @Composable () -> Unit = {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    appSettings.nowPlayingLayout.transport.forEach { item ->
-                        if (item in actionIds) {
-                            renderAction(item)
-                        } else {
-                            renderTransport(item)
+                if (appSettings.nowPlayingLayout.transportStyle == "ARC") {
+                    ArcTransportRow(
+                        positionMs = viewModel.positionMs,
+                        durationMs = playback.durationMs,
+                        isPlaying = playback.isPlaying,
+                        connected = playback.isConnected,
+                        accent = accent,
+                        source = playback.effectiveSource
+                            ?: com.dubtonic.app.core.model.PlaybackSource.YT_MUSIC,
+                        favorite = track?.isFavorite == true,
+                        favoriteEnabled = track != null,
+                        favoriteIcon = favoriteIcon(track?.isFavorite == true),
+                        thumbsUp = appSettings.nowPlayingLayout.favoriteStyle == "THUMBS_UP",
+                        reducedMotion = appSettings.ui.reducedMotion,
+                        onQueue = { showQueue = true },
+                        onPrevious = viewModel::previous,
+                        onPlayPause = viewModel::playPause,
+                        onNext = viewModel::next,
+                        onFavorite = viewModel::toggleFavorite,
+                        onSeek = viewModel::seekToFraction,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        appSettings.nowPlayingLayout.transport.forEach { item ->
+                            if (item in actionIds) {
+                                renderAction(item)
+                            } else {
+                                renderTransport(item)
+                            }
                         }
                     }
+                    Spacer(Modifier.height(14.dp))
                 }
-                Spacer(Modifier.height(14.dp))
             }
 
             val visualizerSection: @Composable () -> Unit = {
@@ -1037,7 +1203,6 @@ fun NowPlayingScreen(
                     enabled = uiSettings.visualizerEnabled,
                     onEnable = { viewModel.setVisualizerEnabled(true) },
                 )
-                    Spacer(Modifier.height(4.dp))
             }
 
             val sectionContent: Map<String, @Composable () -> Unit> = mapOf(
@@ -1049,36 +1214,29 @@ fun NowPlayingScreen(
                 "transport" to transportSection,
                 "visualizer" to visualizerSection,
             )
-            appSettings.nowPlayingLayout.sections.forEach { section ->
-                sectionContent[section]?.invoke()
+            // Title, subtitle, badges and scrubber stack tightly from the top so there are no
+            // dead gaps around the waveform. The quick-action row sits in the middle of the
+            // flexible space below the waveform, with transport and the visualizer pinned to
+            // the bottom edge.
+            val sections = appSettings.nowPlayingLayout.sections
+            val bodySections = sections.filterNot { it == "visualizer" || it == "transport" }
+            val actionIndex = bodySections.indexOf("actions")
+            if (actionIndex >= 0) {
+                bodySections.take(actionIndex).forEach { section -> sectionContent[section]?.invoke() }
+                Spacer(Modifier.weight(1f))
+                sectionContent["actions"]?.invoke()
+                Spacer(Modifier.weight(1f))
+                bodySections.drop(actionIndex + 1).forEach { section -> sectionContent[section]?.invoke() }
+            } else {
+                bodySections.forEach { section -> sectionContent[section]?.invoke() }
+                Spacer(Modifier.weight(1f))
             }
+            if ("transport" in sections) transportSection()
+            visualizerSection()
 
             }
         }
 
-        // The cover owns the top edge, so the back arrow floats over the artwork.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 8.dp),
-        ) {
-            val lightBack = !LocalChrome.current.dark
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(
-                        if (lightBack) Color.White.copy(alpha = 0.82f) else Color.Transparent,
-                    ),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = if (lightBack) Color.Black else Color.White.copy(alpha = 0.85f),
-                )
-            }
-        }
         }
 
         AnimatedVisibility(
@@ -1159,6 +1317,20 @@ fun NowPlayingScreen(
                     onDismiss = { showAddToPlaylist = false },
                 )
             }
+        }
+        if (showMetadataEditor && editableUri != null) {
+            MetadataEditorSheet(
+                uri = editableUri,
+                codec = editableCodec,
+                artworkUri = editableArtwork,
+                onDismiss = { showMetadataEditor = false },
+            )
+        }
+        if (showEqualizer) {
+            EqualizerHost(
+                viewModel = viewModel,
+                onDismiss = { showEqualizer = false },
+            )
         }
 
         if (showFfmpeg) {
@@ -1330,6 +1502,22 @@ fun NowPlayingScreen(
                 },
             )
         }
+
+        val activeVideoId = youtubeVideoId
+        if (showVideoPlayer && activeVideoId != null) {
+            YoutubeVideoPlayerSheet(
+                videoId = activeVideoId,
+                title = track?.title ?: playback.title,
+                startSeconds = (viewModel.positionMs.value / 1000L).toFloat(),
+                onDismiss = {
+                    showVideoPlayer = false
+                    if (audioPausedForVideo) {
+                        audioPausedForVideo = false
+                        if (!playback.isPlaying) viewModel.playPause()
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -1349,7 +1537,7 @@ private fun DownloadStyleAction(
 ) {
     Box(
         Modifier
-            .size(46.dp)
+            .size(54.dp)
             .clip(CircleShape)
             .graphicsLayer { alpha = if (enabled) 1f else 0.35f }
             .then(
@@ -1363,7 +1551,7 @@ private fun DownloadStyleAction(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        DownloadStyleIcon(style = style, size = 46.dp)
+        DownloadStyleIcon(style = style, size = 54.dp)
         if (progress != null) {
             Canvas(Modifier.matchParentSize()) {
                 val stroke = 2.5.dp.toPx()
@@ -1393,43 +1581,277 @@ private fun PlaybackProgress(
     onSeek: (Float) -> Unit,
 ) {
     val position by positionMs.collectAsStateWithLifecycle()
-    when (style) {
-        "LINE" -> LineScrubber(
-            positionMs = position,
-            durationMs = durationMs,
-            accent = accent,
-            onSeek = onSeek,
-        )
-        "BARS" -> BarsScrubber(
-            positionMs = position,
-            durationMs = durationMs,
-            accent = accent,
-            onSeek = onSeek,
-        )
-        else -> WaveformScrubber(
-            trackId = trackId,
-            positionMs = position,
-            durationMs = durationMs,
-            isPlaying = isPlaying,
-            accent = accent,
-            onSeek = onSeek,
-        )
-    }
+    val timeStyle = MaterialTheme.typography.labelMedium.copy(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.sp,
+    )
     Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             text = clock(position),
-            color = Color.White.copy(alpha = 0.55f),
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
+            color = Color.White.copy(alpha = 0.72f),
+            style = timeStyle,
+            maxLines = 1,
+            softWrap = false,
         )
+        Box(Modifier.weight(1f)) {
+            when (style) {
+                "LINE" -> LineScrubber(
+                    positionMs = position,
+                    durationMs = durationMs,
+                    accent = accent,
+                    onSeek = onSeek,
+                )
+                "BARS" -> BarsScrubber(
+                    positionMs = position,
+                    durationMs = durationMs,
+                    accent = accent,
+                    onSeek = onSeek,
+                )
+                "DOTS" -> DotsScrubber(
+                    positionMs = position,
+                    durationMs = durationMs,
+                    accent = accent,
+                    onSeek = onSeek,
+                )
+                "STEPS" -> StepsScrubber(
+                    positionMs = position,
+                    durationMs = durationMs,
+                    accent = accent,
+                    onSeek = onSeek,
+                )
+                "WAVY" -> WavyScrubber(
+                    positionMs = position,
+                    durationMs = durationMs,
+                    accent = accent,
+                    onSeek = onSeek,
+                )
+                else -> WaveformScrubber(
+                    trackId = trackId,
+                    positionMs = position,
+                    durationMs = durationMs,
+                    isPlaying = isPlaying,
+                    accent = accent,
+                    onSeek = onSeek,
+                    height = 58.dp,
+                )
+            }
+        }
         Text(
             text = clock(durationMs),
-            color = Color.White.copy(alpha = 0.55f),
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
+            color = Color.White.copy(alpha = 0.72f),
+            style = timeStyle,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/**
+ * Poweramp-inspired transport: a large circular play/pause button wrapped in a live
+ * progress ring you can tap or drag to seek, flanked by queue, prev, next and favourite.
+ */
+@Composable
+private fun ArcTransportRow(
+    positionMs: StateFlow<Long>,
+    durationMs: Long,
+    isPlaying: Boolean,
+    connected: Boolean,
+    accent: Color,
+    source: com.dubtonic.app.core.model.PlaybackSource,
+    favorite: Boolean,
+    favoriteEnabled: Boolean,
+    favoriteIcon: ImageVector,
+    thumbsUp: Boolean,
+    reducedMotion: Boolean,
+    onQueue: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onFavorite: () -> Unit,
+    onSeek: (Float) -> Unit,
+) {
+    val positionState = positionMs.collectAsStateWithLifecycle()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fit = (maxWidth.value / 308f).coerceAtMost(1f)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconButton(
+                onClick = onQueue,
+                enabled = connected,
+                modifier = Modifier.size((46f * fit).dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.queue_3d_icon),
+                    contentDescription = "Up next",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size((30f * fit).dp)
+                        .graphicsLayer { alpha = if (connected) 1f else 0.35f },
+                )
+            }
+            IconButton(
+                onClick = onPrevious,
+                enabled = connected,
+                modifier = Modifier.size((54f * fit).dp),
+            ) {
+                Icon(
+                    PlayerIcons.SkipPrevious,
+                    stringResource(R.string.cd_skip_previous),
+                    tint = Color.White,
+                    modifier = Modifier.size((34f * fit).dp),
+                )
+            }
+            ArcPlayButton(
+                positionState = positionState,
+                durationMs = durationMs,
+                isPlaying = isPlaying,
+                enabled = connected,
+                accent = accent,
+                source = source,
+                reducedMotion = reducedMotion,
+                ringSize = (108f * fit).dp,
+                onPlayPause = onPlayPause,
+                onSeek = onSeek,
+            )
+            IconButton(
+                onClick = onNext,
+                enabled = connected,
+                modifier = Modifier.size((54f * fit).dp),
+            ) {
+                Icon(
+                    PlayerIcons.SkipNext,
+                    stringResource(R.string.cd_skip_next),
+                    tint = Color.White,
+                    modifier = Modifier.size((34f * fit).dp),
+                )
+            }
+            IconButton(
+                onClick = onFavorite,
+                enabled = favoriteEnabled,
+                modifier = Modifier.size((46f * fit).dp),
+            ) {
+                val description = stringResource(
+                    if (favorite) R.string.cd_unfavorite else R.string.cd_favorite,
+                )
+                if (thumbsUp) {
+                    ThumbUpMark(
+                        favorite = favorite,
+                        enabled = favoriteEnabled,
+                        size = (32f * fit).dp,
+                        contentDescription = description,
+                    )
+                } else {
+                    Icon(
+                        imageVector = favoriteIcon,
+                        contentDescription = description,
+                        tint = when {
+                            !favoriteEnabled -> Color.White.copy(alpha = 0.30f)
+                            favorite -> accent
+                            else -> Color.White.copy(alpha = 0.85f)
+                        },
+                        modifier = Modifier.size((24f * fit).dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArcPlayButton(
+    positionState: State<Long>,
+    durationMs: Long,
+    isPlaying: Boolean,
+    enabled: Boolean,
+    accent: Color,
+    source: com.dubtonic.app.core.model.PlaybackSource,
+    reducedMotion: Boolean,
+    ringSize: Dp = 108.dp,
+    onPlayPause: () -> Unit,
+    onSeek: (Float) -> Unit,
+) {
+    Box(Modifier.size(ringSize), contentAlignment = Alignment.Center) {
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(durationMs) {
+                    fun seekAt(position: Offset) {
+                        val radius = size.width / 2f
+                        val angle = Math.toDegrees(
+                            atan2(
+                                (position.y - radius).toDouble(),
+                                (position.x - radius).toDouble(),
+                            ),
+                        ).toFloat() + 90f
+                        val normalized = ((angle % 360f) + 360f) % 360f
+                        onSeek((normalized / 360f).coerceIn(0f, 1f))
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val radius = size.width / 2f
+                        val distance = hypot(
+                            (down.position.x - radius).toDouble(),
+                            (down.position.y - radius).toDouble(),
+                        ).toFloat()
+                        // Leave the centre disc to the play/pause click.
+                        if (distance < radius * 0.42f) return@awaitEachGesture
+                        seekAt(down.position)
+                        down.consume()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            seekAt(change.position)
+                            change.consume()
+                        }
+                    }
+                },
+        ) {
+            val stroke = 4.5.dp.toPx()
+            val inset = stroke / 2f + 2.dp.toPx()
+            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+            val topLeft = Offset(inset, inset)
+            drawArc(
+                color = Color.White.copy(alpha = 0.18f),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            val fraction = if (durationMs > 0L) {
+                (positionState.value.toFloat() / durationMs).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            if (fraction > 0.001f) {
+                drawArc(
+                    color = accent,
+                    startAngle = -90f,
+                    sweepAngle = 360f * fraction,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        YtMusicPlayButton(
+            playing = isPlaying,
+            onClick = onPlayPause,
+            size = ringSize * 0.74f,
+            enabled = enabled,
+            source = source,
+            parallax = !reducedMotion,
         )
     }
 }
@@ -1452,7 +1874,7 @@ private fun LineScrubber(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(32.dp)
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             .pointerInput(durationMs) {
                 detectTapGestures { offset ->
@@ -1511,7 +1933,7 @@ private fun BarsScrubber(
     Row(
         Modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(42.dp)
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             .pointerInput(durationMs) {
                 detectTapGestures { offset ->
@@ -1542,6 +1964,177 @@ private fun BarsScrubber(
                     ),
             )
         }
+    }
+}
+
+/** A dotted progress trail: dots light up in accent up to the playhead. */
+@Composable
+private fun DotsScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    accent: Color,
+    onSeek: (Float) -> Unit,
+) {
+    val fraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    var widthPx by remember { mutableIntStateOf(1) }
+    val count = 26
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    onSeek((offset.x / widthPx).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSeek((change.position.x / widthPx).coerceIn(0f, 1f))
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            repeat(count) { index ->
+                val dotFraction = (index + 0.5f) / count
+                val active = dotFraction <= fraction
+                Box(
+                    Modifier
+                        .size(if (active) 8.dp else 6.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (active) accent else Color.White.copy(alpha = 0.22f),
+                        ),
+                )
+            }
+        }
+    }
+}
+
+/** A staircase seekbar: ascending steps fill in accent up to the playhead. */
+@Composable
+private fun StepsScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    accent: Color,
+    onSeek: (Float) -> Unit,
+) {
+    val fraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    var widthPx by remember { mutableIntStateOf(1) }
+    val count = 30
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    onSeek((offset.x / widthPx).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSeek((change.position.x / widthPx).coerceIn(0f, 1f))
+                }
+            },
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        repeat(count) { index ->
+            val stepFraction = (index + 1f) / count
+            val stepHeight = (6 + index * 22 / (count - 1)).dp
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(stepHeight)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        if (stepFraction <= fraction) {
+                            accent
+                        } else {
+                            Color.White.copy(alpha = 0.18f)
+                        },
+                    ),
+            )
+        }
+    }
+}
+
+/** Animated sine-wave seekbar: the wave drifts while the accent fills up to the playhead. */
+@Composable
+private fun WavyScrubber(
+    positionMs: Long,
+    durationMs: Long,
+    accent: Color,
+    onSeek: (Float) -> Unit,
+) {
+    val fraction = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    var widthPx by remember { mutableIntStateOf(1) }
+    val phase = rememberInfiniteTransition(label = "wavySeek").animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_800, easing = LinearEasing),
+        ),
+        label = "wavyPhase",
+    )
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    onSeek((offset.x / widthPx).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures { change, _ ->
+                    onSeek((change.position.x / widthPx).coerceIn(0f, 1f))
+                }
+            },
+    ) {
+        val mid = size.height / 2f
+        val amp = size.height * 0.24f
+        val cycles = 4.5f
+        val animatedPhase = phase.value
+        val path = Path()
+        val steps = 96
+        for (index in 0..steps) {
+            val t = index / steps.toFloat()
+            val x = size.width * t
+            val y = mid + sin(t * cycles * 2f * PI.toFloat() + animatedPhase) * amp
+            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        val stroke = Stroke(
+            width = 3.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+        drawPath(path = path, color = Color.White.copy(alpha = 0.20f), style = stroke)
+        clipRect(right = size.width * fraction) {
+            drawPath(path = path, color = accent, style = stroke)
+        }
+        val headX = size.width * fraction
+        val headY = mid + sin(fraction * cycles * 2f * PI.toFloat() + animatedPhase) * amp
+        drawCircle(color = accent, radius = 5.dp.toPx(), center = Offset(headX, headY))
     }
 }
 

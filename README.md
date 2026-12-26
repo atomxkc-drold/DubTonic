@@ -97,7 +97,7 @@ Light and dark are the same design on a different canvas.
 
 ## Getting started
 
-Requirements: JDK 17–21 and Android SDK platform 36.
+Requirements: JDK 17–21 and Android SDK platform 37.
 
 ```bash
 git clone https://github.com/atomxkc-drold/DubTonic.git
@@ -106,8 +106,8 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 ./gradlew :app:assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Debug builds use the
-application id `com.dubtonic.app.debug`, so they can sit next to a release install.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk` and installs with the
+application id `com.atom.DubTonic`.
 
 Open **Settings → Server**, enter the base URL, username and password of any Subsonic-compatible
 server, then sync. Local folders are added under **Settings → Local files** through the system

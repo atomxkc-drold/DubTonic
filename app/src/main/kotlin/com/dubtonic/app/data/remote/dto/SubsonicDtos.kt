@@ -2,6 +2,7 @@ package com.dubtonic.app.data.remote.dto
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 @Serializable
 data class SubsonicEnvelope<T>(
@@ -146,9 +147,15 @@ data class SongDto(
     val bpm: Float? = null,
     val comment: String? = null,
     val moods: List<String> = emptyList(),
-    val genres: List<String> = emptyList(),
+    /**
+     * OpenSubsonic `genres` is an array of `ItemGenre` objects (`{ "name": "Rock" }`),
+     * while some older servers send plain strings. Kept as raw JSON so both shapes parse
+     * instead of failing the whole album/sync response.
+     */
+    val genres: JsonElement? = null,
     val musicBrainzId: String? = null,
-    val isrc: String? = null,
+    /** OpenSubsonic `isrc` is an array of strings; classic servers send a single string. */
+    val isrc: JsonElement? = null,
     val displayArtist: String? = null,
     val originalReleaseDate: String? = null,
     val releaseDate: String? = null,

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.dubtonic.app.core.model.Track
+import com.dubtonic.app.data.smart.SavedSmartMix
 import com.dubtonic.app.data.smart.SmartMixRepository
 import com.dubtonic.app.data.smart.SmartRow
 import com.dubtonic.app.domain.smart.MatchMode
@@ -41,6 +42,8 @@ data class MakerMeta(
     val shorthand: String = "",
     val shorthandError: String? = null,
     val message: String? = null,
+    /** Shuffles the queue order when Preview Mix starts playing. */
+    val shufflePreview: Boolean = false,
 )
 
 data class PlaylistMakerUiState(
@@ -83,6 +86,10 @@ class PlaylistMakerViewModel @Inject constructor(
 
     val presets: List<SmartPreset> = SMART_PRESETS
 
+    /** Saves smart mixes, newest first, so the editor can reopen or delete them. */
+    val savedMixes: StateFlow<List<SavedSmartMix>> = repository.observeSaved()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         savedState.get<String>(ARG_MIX_ID)?.let(::loadSaved)
     }
@@ -94,6 +101,34 @@ class PlaylistMakerViewModel @Inject constructor(
     fun setScope(scope: SourceScope) = definition.update { it.copy(scope = scope) }
 
     fun setMaxTracks(max: Int?) = definition.update { it.copy(maxTracks = max) }
+
+    fun toggleShufflePreview() = meta.update { it.copy(shufflePreview = !it.shufflePreview) }
+
+    fun newMix() {
+        definition.value = SmartMixDefinition(groups = listOf(newGroup()))
+        meta.value = MakerMeta()
+    }
+
+    fun loadSavedMix(saved: SavedSmartMix) {
+        definition.value = saved.definition
+        meta.update {
+            it.copy(
+                editingId = saved.id,
+                shorthand = "",
+                shorthandError = null,
+                message = "Editing “${saved.definition.name}”",
+            )
+        }
+    }
+
+    fun deleteSavedMix(id: String) {
+        viewModelScope.launch {
+            repository.delete(id)
+            if (meta.value.editingId == id) {
+                meta.update { it.copy(editingId = null, message = "Deleted saved mix") }
+            }
+        }
+    }
 
     fun addGroup() = definition.update { it.copy(groups = it.groups + newGroup()) }
 
@@ -146,7 +181,8 @@ class PlaylistMakerViewModel @Inject constructor(
                 setMessage("Nothing matches yet")
                 return@launch
             }
-            connection.play(rows.map { it.toTrack().toMediaItem() })
+            val ordered = if (meta.value.shufflePreview) rows.shuffled() else rows
+            connection.play(ordered.map { it.toTrack().toMediaItem() })
             onStarted()
         }
     }

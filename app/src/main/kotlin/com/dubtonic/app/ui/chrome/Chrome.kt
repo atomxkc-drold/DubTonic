@@ -1,11 +1,8 @@
 package com.dubtonic.app.ui.chrome
 
+import com.dubtonic.app.feature.hints.hintAnchor
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
-import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.blur.HazeBlurStyle
-import dev.chrisbanes.haze.blur.hazeBlur
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -65,6 +62,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
@@ -86,13 +84,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dubtonic.app.R
-import com.dubtonic.app.feature.home.HomeBackdrop
-import com.dubtonic.app.feature.home.auroraFor
-import com.dubtonic.app.feature.home.dayMood
 import com.dubtonic.app.ui.theme.PillShape
 import com.dubtonic.app.ui.icons.PlayerIcons
 import java.io.File
-import java.time.LocalTime
 
 /** Colour identity shared by Settings and Library so they sit with the home wall. */
 data class ChromePalette(
@@ -138,6 +132,18 @@ val LocalAlbumArtBackground = staticCompositionLocalOf { false }
  * precedence over [LocalAlbumArtBackground]; null keeps the live art or the flat canvas.
  */
 val LocalAppBackdrop = staticCompositionLocalOf<String?> { null }
+
+/** User-picked custom background image; takes priority over album backdrops. */
+val LocalCustomBackgroundPath = staticCompositionLocalOf<String?> { null }
+
+/** Blur radius applied to the custom background image (Background blur setting). */
+val LocalCustomBackgroundBlurDp = staticCompositionLocalOf { 40 }
+
+/** Tint overlay strength over the custom background, from 0 (clear) to 0.85. */
+val LocalCustomBackgroundTint = staticCompositionLocalOf { 0.22f }
+
+/** True while a custom background image is active, so cards/pills stay translucent over it. */
+val LocalCustomBackgroundActive = staticCompositionLocalOf { false }
 
 /** Universal fade for heading text. */
 val LocalTitleTransparency = staticCompositionLocalOf { 0f }
@@ -322,26 +328,22 @@ private fun Outline.toShadowPath(): Path = when (this) {
 fun backgroundAlpha(alpha: Float): Float =
     alpha * (1f - LocalBackgroundTransparency.current.coerceIn(0f, 0.9f))
 
-/** Backdrop blur radius for pills, in dp. */
+/** Retained for the Settings pill-blur control; pills now use matte translucent fills. */
 val LocalPillBlur = staticCompositionLocalOf { 16 }
-
-/** The screen-wide source that pills blur. Null outside the app root. */
-val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
 
 /** Artwork currently playing, so Home pills can wear the mini player's backdrop. */
 val LocalPlayingArtwork = staticCompositionLocalOf<Uri?> { null }
 
-/** Blurs whatever is behind the pill. Apply after clip, before the fill. */
+/**
+ * Matte pills draw a translucent tint over the canvas; they do not sample a live backdrop.
+ *
+ * Every pill on screen used to run its own Haze blur against the app-wide source layer.
+ * During a scroll that meant re-blurring dozens of views each frame, stacked on top of the
+ * scroll motion blur, which caused visible stutter. The design's own pill rule is a flat
+ * translucent fill plus a soft shadow, so this is intentionally a no-op now.
+ */
 @Composable
-fun Modifier.pillBlur(): Modifier {
-    val state = LocalHazeState.current ?: return this
-    val radius = LocalPillBlur.current
-    if (radius <= 0) return this
-    return this.hazeBlur(
-        input = HazeInput.Sources(state),
-        style = HazeBlurStyle { blurRadius(radius.dp) },
-    )
-}
+fun Modifier.pillBlur(): Modifier = this
 
 /**
  * Frosted label capsule: blurred backdrop, the tint as a slight shade of colour and one
@@ -383,25 +385,18 @@ fun Modifier.frostedSurface(
     shape: Shape,
     tint: Color,
     dark: Boolean,
-    blurRadiusDp: Int = 24,
+    @Suppress("UNUSED_PARAMETER") blurRadiusDp: Int = 24,
     borderAlpha: Float = if (dark) 0.16f else 0.30f,
 ): Modifier {
-    val state = LocalHazeState.current
-    val glass = if (state != null && blurRadiusDp > 0) {
-        hazeBlur(
-            input = HazeInput.Sources(state),
-            style = HazeBlurStyle { blurRadius(blurRadiusDp.dp) },
-        )
-    } else {
-        this
-    }
     // White cards on a light wall need a dark hairline; the white one only reads on dark.
     val edge = if (dark) {
         Color.White.copy(alpha = borderAlpha)
     } else {
         Color.Black.copy(alpha = (borderAlpha * 0.45f).coerceIn(0f, 0.14f))
     }
-    return glass
+    // Static matte fill instead of per-frame Haze sampling: the backdrop behind cards is
+    // already a flat or pre-blurred image, so a live blur added cost without visible gain.
+    return this
         .background(tint.copy(alpha = backgroundAlpha(tint.alpha)))
         .border(1.dp, edge, shape)
 }
@@ -414,10 +409,10 @@ fun Color.pillOpacity(transparency: Float): Color =
 private val CharcoalBase = Color(0xFF14181A)
 
 /** Pure black card/pill glass, matching the launcher icon's black field. */
-val CharcoalGlass: Color = Color(0xFF000000)
+val CharcoalGlass: Color = Color(0xFF1B1D23)
 
 /** The deeper edge of a black card gradient. */
-val CharcoalGlassDeep: Color = Color(0xFF000000)
+val CharcoalGlassDeep: Color = Color(0xFF111318)
 
 /** Light-mode glass: the near-white Google Pixel surface. */
 val PixelGlass: Color = Color(0xFFFFFFFF)
@@ -495,13 +490,25 @@ fun SavedBackdropBackground(
     tint: Color,
     scrimAlpha: Float,
     modifier: Modifier = Modifier,
+    blurRadiusDp: Int = 0,
 ) {
+    val blur = blurRadiusDp.coerceIn(0, 100)
     Box(modifier.fillMaxSize().background(tint)) {
         AsyncImage(
             model = File(path),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (blur > 0) {
+                        scaleX = 1.10f
+                        scaleY = 1.10f
+                    }
+                }
+                .then(
+                    if (blur > 0) Modifier.blur(blur.dp) else Modifier,
+                ),
         )
         Box(Modifier.fillMaxSize().background(tint.copy(alpha = scrimAlpha)))
     }
@@ -537,7 +544,15 @@ fun ChromeTheme(
     )
 }
 
-/** Aurora wall used behind every screen that is not the home hero. */
+/**
+ * Backdrop used behind every screen that is not the home hero.
+ *
+ * Pinned Album Backdrop wins, then the live blurred artwork (when enabled), otherwise the
+ * flat canvas. The old palette-driven aurora path was disabled in favour of this calmer
+ * flat wall; keeping it compiled but unreachable only added dead code and unused anims.
+ * The legacy parameters remain so call sites do not need to churn.
+ */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun ChromeBackdrop(
     modifier: Modifier = Modifier,
@@ -549,54 +564,117 @@ fun ChromeBackdrop(
     reducedMotion: Boolean = false,
 ) {
     val chrome = LocalChrome.current
+    val customBackdrop = LocalCustomBackgroundPath.current
+        ?.takeIf { path -> File(path).isFile }
     val pinnedBackdrop = LocalAppBackdrop.current
-    if (pinnedBackdrop != null) {
-        SavedBackdropBackground(
-            path = pinnedBackdrop,
-            tint = chrome.base,
-            scrimAlpha = if (chrome.dark) 0.56f else 0.70f,
-            modifier = modifier,
+    val hasBackdrop = customBackdrop != null || pinnedBackdrop != null ||
+        (LocalAlbumArtBackground.current && artwork != null)
+    Box(modifier.fillMaxSize()) {
+        if (!hasBackdrop) {
+            // Default theme walls: polished gloss black in dark mode, gloss white in light.
+            GlossBackground(dark = chrome.dark, modifier = Modifier.fillMaxSize())
+            return@Box
+        }
+        if (customBackdrop != null) {
+            // Keep the user's photo clearly visible: only a light scrim for card legibility,
+            // with the Background blur setting applied live.
+            SavedBackdropBackground(
+                path = customBackdrop,
+                tint = chrome.base,
+                scrimAlpha = LocalCustomBackgroundTint.current.coerceIn(0f, 0.85f),
+                modifier = Modifier.fillMaxSize(),
+                blurRadiusDp = LocalCustomBackgroundBlurDp.current,
+            )
+        } else if (pinnedBackdrop != null) {
+            SavedBackdropBackground(
+                path = pinnedBackdrop,
+                tint = chrome.base,
+                scrimAlpha = if (chrome.dark) 0.44f else 0.58f,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (LocalAlbumArtBackground.current && artwork != null) {
+            BlurredArtworkBackground(
+                artwork = artwork,
+                tint = chrome.base,
+                blurRadiusDp = blurRadiusDp,
+                scrimAlpha = if (chrome.dark) 0.62f else 0.72f,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        // The ambient glow belongs to artwork/custom backdrops; the default gloss walls use
+        // their own subtle sheen instead of coloured clouds.
+        AmbientTopWash(
+            primary = primary,
+            secondary = secondary,
+            modifier = Modifier.fillMaxSize(),
+            intensity = if (customBackdrop != null) 0.06f else if (pinnedBackdrop != null) 0.25f else 1f,
         )
-        return
     }
-    if (LocalAlbumArtBackground.current && artwork != null) {
-        BlurredArtworkBackground(
-            artwork = artwork,
-            tint = chrome.base,
-            blurRadiusDp = blurRadiusDp,
-            scrimAlpha = if (chrome.dark) 0.62f else 0.72f,
-            modifier = modifier,
-        )
-        return
-    }
-    if (chrome.dark) {
-        // Flat canvas, a touch lighter than pure black so cards and pills read as layers.
-        Box(modifier.fillMaxSize().background(AppBlack))
-        return
-    }
-    // Light mode mirrors it: a soft canvas under solid white cards. The Background white
-    // setting lifts the canvas toward paper white without touching the cards' ink.
-    Box(modifier.fillMaxSize().background(lightCanvas()))
-    return
-    val tint = LocalTintIntensity.current
-    val mood = remember { dayMood(LocalTime.now().hour) }
-    val primarySeed = primary ?: if (chrome.dark) Color(0xFF2A32B0) else Color(0xFF7F89E8)
-    val secondarySeed = secondary ?: if (chrome.dark) Color(0xFF7C8A3C) else Color(0xFFC9D89A)
-    val spec = remember(primarySeed, secondarySeed, mood, reducedMotion, tint) {
-        auroraFor(
-            blendToCharcoal(primarySeed, tint),
-            blendToCharcoal(secondarySeed, tint),
-            mood,
-            reducedMotion,
-        )
-    }
-    HomeBackdrop(
-        spec = spec,
-        artwork = artwork,
-        dark = chrome.dark,
-        blurRadiusDp = blurRadiusDp,
-        parallax = { parallaxPx },
-        modifier = modifier,
+}
+
+/**
+ * Default theme background: glossy black for dark mode and glossy white for light mode.
+ * Cached gradients only — a soft top highlight, subtle diagonal sheen and bottom shade.
+ */
+@Composable
+fun GlossBackground(
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val w = size.width.coerceAtLeast(1f)
+                val h = size.height.coerceAtLeast(1f)
+                val base = if (dark) {
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0xFF09090B), Color(0xFF000000), Color(0xFF07080A)),
+                        startY = 0f,
+                        endY = h,
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(Color.White, Color(0xFFFAFBFC), Color(0xFFF1F2F5)),
+                        startY = 0f,
+                        endY = h,
+                    )
+                }
+                val topGlow = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (dark) 0.10f else 0.85f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(w * 0.26f, h * 0.02f),
+                    radius = w * 0.95f,
+                )
+                val sheen = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color.White.copy(alpha = if (dark) 0.055f else 0.55f),
+                        Color.Transparent,
+                    ),
+                    start = Offset(0f, h * 0.10f),
+                    end = Offset(w, h * 0.62f),
+                )
+                val bottom = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        (if (dark) Color.Black else Color(0xFFDDE0E6)).copy(
+                            alpha = if (dark) 0.55f else 0.45f,
+                        ),
+                    ),
+                    startY = h * 0.62f,
+                    endY = h,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(base)
+                    drawRect(topGlow)
+                    drawRect(sheen)
+                    drawRect(bottom)
+                }
+            },
     )
 }
 
@@ -778,13 +856,18 @@ fun ChromePanel(
 ) {
     val chrome = LocalChrome.current
     val tint = LocalTintIntensity.current
+    val pillTransparency = if (LocalCustomBackgroundActive.current) {
+        LocalPillTransparency.current
+    } else {
+        0f
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .matteShadow(shape = shape, elevation = 12.dp)
             .clip(shape)
             .background(
-                if (chrome.dark) {
+                (if (chrome.dark) {
                     CharcoalGlass.copy(alpha = backgroundAlpha(0.86f))
                 } else {
                     // Solid white card, mirroring the dark theme's near-solid black one.
@@ -793,7 +876,7 @@ fun ChromePanel(
                             (0.94f + contentAlpha * 0.3f).coerceIn(0.94f, 0.98f),
                         ),
                     )
-                },
+                }).pillOpacity(pillTransparency),
             )
             .then(
                 // On the lifted light canvas a white card needs a dark hairline to read.
@@ -1075,9 +1158,14 @@ fun HeaderSmartButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun Modifier.hintAnchorIf(id: String?): Modifier =
+    if (id != null) this.hintAnchor(id) else this
+
+@Composable
 fun BrandHeader(
     modifier: Modifier = Modifier,
     onSettings: (() -> Unit)? = null,
+    settingsHintAnchor: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val chrome = LocalChrome.current
@@ -1104,8 +1192,8 @@ fun BrandHeader(
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(chrome.ink.copy(alpha = 0.08f))
-                    
-                    .clickable(onClick = onSettings),
+                    .clickable(onClick = onSettings)
+                    .hintAnchorIf(settingsHintAnchor),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

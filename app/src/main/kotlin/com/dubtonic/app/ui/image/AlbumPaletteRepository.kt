@@ -15,9 +15,11 @@ import com.dubtonic.app.domain.settings.AlbumColorMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -42,42 +44,67 @@ class AlbumPaletteRepository @Inject constructor(
     private val settings: com.dubtonic.app.domain.repository.SettingsRepository,
 ) {
     private val cache = LruCache<String, AlbumColors>(256)
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<AlbumColors>>()
+
+    fun clearCache() {
+        cache.evictAll()
+    }
 
     suspend fun colorsFor(
         uri: Uri?,
         mode: AlbumColorMode = AlbumColorMode.VIBRANT,
     ): AlbumColors = withContext(Dispatchers.Default) {
+        val ui = settings.settings.value.ui
         // A saved theme preset can pin a palette; while one is applied every screen sees it,
         // instead of the current album's colours.
-        settings.settings.value.ui.forcedPalette?.let { pinned ->
+        ui.forcedPalette?.let { pinned ->
             return@withContext pinned.toAlbumColors()
         }
-        val intensity = settings.settings.value.ui.tintIntensity.coerceIn(0f, 1f)
+        val intensity = ui.tintIntensity.coerceIn(0f, 1f)
         if (uri == null) return@withContext defaultsFor(mode, intensity)
 
         // Quantised so dragging the tint slider cannot flood the 256-entry cache.
         val cacheKey = "${mode.name}|${(intensity * 20f).roundToInt()}|$uri"
         cache.get(cacheKey)?.let { return@withContext it }
 
-        val result = runCatching {
-            images.loader.execute(
-                ImageRequest.Builder(context)
-                    .data(uri)
-                    .size(128)
-                    .allowHardware(false)
-                    .build()
-            )
-        }.getOrNull()
+        // Several screens ask for the current track's palette at the same moment. Let one
+        // decode/extract run and share the result with the others instead of duplicating it.
+        val waiter = inFlight[cacheKey]
+        if (waiter != null) return@withContext waiter.await()
+        val gate = CompletableDeferred<AlbumColors>()
+        val existing = inFlight.putIfAbsent(cacheKey, gate)
+        if (existing != null) return@withContext existing.await()
 
-        val bitmap = (result as? SuccessResult)
-            ?.image
-            ?.let { image -> runCatching { image.toBitmap(64, 64) }.getOrNull() }
-            ?: return@withContext defaultsFor(mode, intensity)
+        try {
+            val result = runCatching {
+                images.loader.execute(
+                    ImageRequest.Builder(context)
+                        .data(uri)
+                        .size(64)
+                        .allowHardware(false)
+                        .build()
+                )
+            }.getOrNull()
 
-        val colors = runCatching { fromBitmap(bitmap, mode, intensity) }
-            .getOrDefault(defaultsFor(mode, intensity))
-        cache.put(cacheKey, colors)
-        colors
+            val bitmap = (result as? SuccessResult)
+                ?.image
+                ?.let { image -> runCatching { image.toBitmap(64, 64) }.getOrNull() }
+            val colors = if (bitmap == null) {
+                defaultsFor(mode, intensity)
+            } else {
+                runCatching { fromBitmap(bitmap, mode, intensity) }
+                    .getOrDefault(defaultsFor(mode, intensity))
+            }
+            cache.put(cacheKey, colors)
+            gate.complete(colors)
+            colors
+        } catch (error: Throwable) {
+            val fallback = defaultsFor(mode, intensity)
+            gate.complete(fallback)
+            throw error
+        } finally {
+            inFlight.remove(cacheKey, gate)
+        }
     }
 
     private fun fromBitmap(bitmap: Bitmap, mode: AlbumColorMode, intensity: Float): AlbumColors {

@@ -4,6 +4,7 @@ import android.net.Uri
 import com.dubtonic.app.core.model.PlayEvent
 import com.dubtonic.app.core.model.PlayStat
 import com.dubtonic.app.core.model.Track
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -63,6 +64,10 @@ data class SoundPulseSnapshot(
     val repeatPercent: Int,
     val deltaPercent: Int?,
     val clock: List<Int>,
+    /** Morning / Afternoon / Evening / Night shares of the selected window. */
+    val dayParts: List<PulseBar>,
+    /** Monday-first play share for the selected window. */
+    val weekdays: List<PulseBar>,
     val peakHour: Int?,
     val peakDay: String?,
     val topArtists: List<PulseRank>,
@@ -161,10 +166,12 @@ fun computeSoundPulse(
 
     val playedTracks = weights.keys.mapNotNull { byId[it] }
     val plays = weights.values.sum()
-    val minutes = playedTracks.sumOf { track ->
+    // Sum milliseconds before dividing so per-track truncation does not lose minutes.
+    val totalMs = playedTracks.sumOf { track ->
         val count = weights[track.id] ?: 0
-        (count.toLong() * track.durationMs.coerceAtLeast(0L)) / 60_000L
+        count.toLong() * track.durationMs.coerceAtLeast(0L)
     }
+    val minutes = totalMs / 60_000L
     val artistCount = playedTracks.map { it.artistKey() }.distinct().size
     val albumCount = playedTracks.map { it.albumKey() }.distinct().size
 
@@ -210,6 +217,32 @@ fun computeSoundPulse(
         clock[hour] = clock[hour] + 1
     }
     val peakHour = clock.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }?.index
+    val clockTotal = clock.sum()
+    val dayParts = listOf(
+        "Morning" to listOf(5, 6, 7, 8, 9, 10, 11),
+        "Afternoon" to listOf(12, 13, 14, 15, 16),
+        "Evening" to listOf(17, 18, 19, 20, 21),
+        "Night" to listOf(22, 23, 0, 1, 2, 3, 4),
+    ).map { (label, hours) ->
+        val value = hours.sumOf { clock[it] }
+        PulseBar(
+            label = label,
+            value = value,
+            percent = if (clockTotal == 0) 0 else (value * 100 / clockTotal).coerceIn(0, 100),
+        )
+    }
+    val weekdayCounts = rangeEvents.groupingBy {
+        Instant.ofEpochMilli(it.playedAtMs).atZone(zone).dayOfWeek
+    }.eachCount()
+    val weekdayTotal = rangeEvents.size
+    val weekdays = DayOfWeek.entries.map { day ->
+        val value = weekdayCounts[day] ?: 0
+        PulseBar(
+            label = day.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+            value = value,
+            percent = if (weekdayTotal == 0) 0 else (value * 100 / weekdayTotal).coerceIn(0, 100),
+        )
+    }
     val peakDay = rangeEvents
         .groupingBy { Instant.ofEpochMilli(it.playedAtMs).atZone(zone).dayOfWeek }
         .eachCount()
@@ -244,10 +277,11 @@ fun computeSoundPulse(
         .map { (key, rows) ->
             val art = rows.firstNotNullOfOrNull { artUri(it.first.coverArtId) }
             val name = rows.first().first.artist.ifBlank { "Unknown artist" }
+            val albumTotal = rows.map { it.first.albumKey() }.distinct().size
             PulseRank(
                 key = key,
                 title = name,
-                subtitle = "${rows.map { it.first.albumKey() }.distinct().size} albums",
+                subtitle = if (albumTotal == 1) "1 album" else "$albumTotal albums",
                 plays = rows.sumOf { it.second },
                 artUri = art,
                 targetId = rows.firstNotNullOfOrNull { it.first.artistId?.takeIf(String::isNotBlank) },
@@ -294,7 +328,7 @@ fun computeSoundPulse(
 
     val genres = dnaWeights.entries
         .mapNotNull { (id, count) ->
-            val genre = byId[id]?.genre?.trim()?.takeIf { it.isNotBlank() } ?: "Unknown"
+            val genre = byId[id]?.primaryGenre ?: "Unknown"
             genre to count
         }
         .groupBy({ it.first }, { it.second })
@@ -342,7 +376,8 @@ fun computeSoundPulse(
 
     val datedTracks = tracks.filter { it.year != null }
     val avgTrackAge = datedTracks.takeIf { it.isNotEmpty() }?.let { rows ->
-        rows.sumOf { (currentYear - it.year!!).coerceAtLeast(0) } / rows.size
+        (rows.sumOf { (currentYear - it.year!!).coerceAtLeast(0) }.toDouble() / rows.size)
+            .roundToInt()
     }
     val peakYear = datedTracks
         .groupingBy { it.year!! }
@@ -388,7 +423,8 @@ fun computeSoundPulse(
         ?.let { (track, stat) ->
             PulseHighlight(
                 track = track,
-                headline = "${stat.playCount} all-time plays",
+                headline = if (stat.playCount == 1) "1 all-time play"
+                else "${stat.playCount} all-time plays",
                 detail = "last played ${relativeTime(now, stat.lastPlayedAtMs, zone).lowercase()}",
                 artUri = artUri(track.coverArtId),
             )
@@ -408,6 +444,8 @@ fun computeSoundPulse(
         repeatPercent = repeat,
         deltaPercent = delta,
         clock = clock,
+        dayParts = dayParts,
+        weekdays = weekdays,
         peakHour = peakHour,
         peakDay = peakDay,
         topArtists = topArtists,
@@ -482,6 +520,7 @@ private fun backToBackTrack(
             bestTrackId = event.trackId
         }
     }
+    if (bestRun < 2) return null
     val track = bestTrackId?.let { byId[it] } ?: return null
     val total = events.count { it.trackId == track.id }
     return Triple(track, bestRun, total)
@@ -516,9 +555,10 @@ fun hourLabel(hour: Int?): String = when {
 fun formatListeningTime(minutes: Long): String {
     val hours = minutes / 60
     val mins = minutes % 60
+    val hoursText = String.format(Locale.US, "%,d", hours)
     return when {
-        hours > 0 && mins > 0 -> "${hours}H ${mins}M"
-        hours > 0 -> "${hours}H"
+        hours > 0 && mins > 0 -> "${hoursText}H ${mins}M"
+        hours > 0 -> "${hoursText}H"
         else -> "${mins}M"
     }
 }
@@ -526,5 +566,9 @@ fun formatListeningTime(minutes: Long): String {
 /** Days are useful once the total is more than a day; otherwise keep minutes. */
 fun formatDays(minutes: Long): String {
     val days = minutes / 1440.0
-    return if (days < 0.1) "<1 day" else String.format(Locale.US, "%.1f days", days)
+    return when {
+        days < 0.1 -> "under 1 day"
+        kotlin.math.abs(days - 1.0) < 0.05 -> "1 day"
+        else -> String.format(Locale.US, "%.1f days", days)
+    }
 }

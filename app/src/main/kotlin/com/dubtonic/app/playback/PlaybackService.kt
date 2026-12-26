@@ -67,8 +67,14 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            // The queue only changed (play, add, remove, reorder); snapshot it once here
+            // instead of remapping up to a thousand MediaItems on every track transition.
             persistQueue()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            persistPosition()
             crossfade.onTransition(engine.player)
             preloadNextArtwork()
             if (mediaItem != null) {
@@ -104,7 +110,7 @@ class PlaybackService : MediaLibraryService() {
                 delay(5_000L)
                 withContext(Dispatchers.Main) {
                     runCatching {
-                        if (engine.player.isPlaying) persistQueue()
+                        if (engine.player.isPlaying) persistPosition()
                     }
                 }
             }
@@ -142,6 +148,11 @@ class PlaybackService : MediaLibraryService() {
             imageLoader.preload(player.getMediaItemAt(nextIndex).mediaMetadata.artworkUri)
         }
         imageLoader.preload(player.currentMediaItem?.mediaMetadata?.artworkUri)
+    }
+
+    private fun persistPosition() {
+        val player = runCatching { engine.player }.getOrNull() ?: return
+        resumptionStore.savePosition(player.currentMediaItemIndex, player.currentPosition)
     }
 
     private fun persistQueue() {

@@ -18,6 +18,8 @@ work = "2.12.0"
 palette = "1.1.0"
 haze = "2.2.0"
 navigation = "2.9.8"
+youtubePlayer = "12.1.0"
+jaudiotagger = "3.0.1"
 activityCompose = "1.12.4"
 coreKtx = "1.18.0"
 lifecycle = "2.10.0"
@@ -74,6 +76,8 @@ work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work"
 palette = { module = "androidx.palette:palette-ktx", version.ref = "palette" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
+youtube-player-core = { module = "com.pierfrancescosoffritti.androidyoutubeplayer:core", version.ref = "youtubePlayer" }
+jaudiotagger = { module = "net.jthink:jaudiotagger", version.ref = "jaudiotagger" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 	security-crypto = { module = "androidx.security:security-crypto", version.ref = "securityCrypto" }

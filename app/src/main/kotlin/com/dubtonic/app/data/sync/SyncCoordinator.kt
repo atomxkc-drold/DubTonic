@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 @Singleton
 class SyncCoordinator @Inject constructor(
     private val repository: MusicRepository,
+    private val portraits: ArtistPortraitBackfiller,
 ) {
 
     data class SyncState(
@@ -77,6 +78,7 @@ class SyncCoordinator @Inject constructor(
                     continue
                 }
                 _state.value = SyncState(running = false, message = finalMessage)
+                if (summary != null) portraits.start()
                 break
             }
             delay(DONE_VISIBLE_MS)

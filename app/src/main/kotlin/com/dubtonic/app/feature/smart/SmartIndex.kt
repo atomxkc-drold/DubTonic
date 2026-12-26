@@ -280,7 +280,7 @@ class SmartIndex @Inject constructor(
         append(track.artist)
         append(' ')
         append(track.album)
-        track.genre?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }
+        track.primaryGenre?.let { append(' ').append(it) }
         track.format?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }
         track.year?.let { append(' ').append(it) }
     }.trim().take(240)

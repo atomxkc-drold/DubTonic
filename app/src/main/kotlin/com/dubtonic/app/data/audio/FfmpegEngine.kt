@@ -255,6 +255,153 @@ class FfmpegEngine @Inject constructor(
         }
     }
 
+    /**
+     * Reads the container's tags as a lowercase key → value map via FFmpeg's ffmetadata
+     * muxer. Returns null when FFmpeg is unavailable or cannot parse the file.
+     */
+    suspend fun readTags(input: File): Map<String, String>? = withContext(Dispatchers.IO) {
+        val executable = binary ?: return@withContext null
+        runCatching {
+            val process = ProcessBuilder(
+                executable.absolutePath,
+                "-hide_banner",
+                "-nostdin",
+                "-v",
+                "error",
+                "-i",
+                input.absolutePath,
+                "-f",
+                "ffmetadata",
+                "-",
+            ).redirectErrorStream(false).start()
+            val errorReader = Thread {
+                runCatching { process.errorStream.bufferedReader().use { it.readText() } }
+            }.apply { isDaemon = true; start() }
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val exit = process.waitFor()
+            errorReader.join(1_000L)
+            if (exit != 0) return@runCatching null
+            parseFfmetadata(output)
+        }.getOrNull()
+    }
+
+    /**
+     * Rewrites only the container tags, copying every audio/video stream bit-for-bit.
+     * [output] must carry the same extension as the source so FFmpeg picks the muxer.
+     */
+    suspend fun writeTags(
+        input: File,
+        output: File,
+        tags: Map<String, String>,
+    ): Outcome = withContext(Dispatchers.IO) {
+        val executable = binary ?: return@withContext Outcome.Unavailable
+        // The Ogg/Opus muxer is audio-only: an embedded cover arrives as an attached-picture
+        // video stream, and copying it into `-f opus` fails with "Could not write header".
+        // Those containers also keep their tags on the audio stream rather than the format,
+        // so every tag is written to both the format and the first audio stream.
+        val extension = output.extension.lowercase()
+        val audioOnlyContainer = extension == "opus" || extension == "ogg" || extension == "oga"
+        val arguments = buildList {
+            addAll(listOf("-hide_banner", "-nostdin", "-y", "-loglevel", "error"))
+            addAll(listOf("-i", input.absolutePath))
+            add("-map")
+            add("0:a?")
+            if (!audioOnlyContainer) {
+                addAll(listOf("-map", "0:v?"))
+            }
+            addAll(listOf("-map_metadata", "0", "-c", "copy"))
+            tags.forEach { (key, value) ->
+                val clean = value.replace('\n', ' ').trim()
+                add("-metadata")
+                add("$key=$clean")
+                add("-metadata:s:a:0")
+                add("$key=$clean")
+            }
+            add(output.absolutePath)
+        }
+        Log.i(TAG, "ffmpeg ${arguments.joinToString(" ")}")
+        val process = try {
+            ProcessBuilder(listOf(executable.absolutePath) + arguments)
+                .redirectErrorStream(false)
+                .start()
+        } catch (error: Exception) {
+            return@withContext Outcome.Failure(
+                error.message ?: "FFmpeg could not be started",
+            )
+        }
+        val lastError = StringBuilder()
+        val errorReader = Thread {
+            runCatching {
+                process.errorStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        synchronized(lastError) {
+                            lastError.append(line).append('\n')
+                            if (lastError.length > MAX_ERROR_CHARS) {
+                                lastError.delete(0, lastError.length - MAX_ERROR_CHARS)
+                            }
+                        }
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            name = "ffmpeg-tags-stderr"
+            start()
+        }
+        return@withContext try {
+            val exit = process.waitFor()
+            errorReader.join(ERROR_JOIN_MS)
+            if (exit != 0) {
+                val detail = synchronized(lastError) {
+                    lastError.toString().trim().lines().lastOrNull { it.isNotBlank() }
+                }
+                Outcome.Failure(detail ?: "FFmpeg exited with code $exit")
+            } else if (!output.isFile || output.length() == 0L) {
+                Outcome.Failure("FFmpeg produced an empty file")
+            } else {
+                Outcome.Success
+            }
+        } finally {
+            runCatching { process.destroy() }
+        }
+    }
+
+    private fun parseFfmetadata(raw: String): Map<String, String> {
+        val tags = LinkedHashMap<String, String>()
+        for (line in raw.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("[")) break
+            if (trimmed.isEmpty() || trimmed.startsWith(";") || !trimmed.contains('=')) continue
+            val key = trimmed.substringBefore('=').trim().lowercase()
+            val value = unescapeFfmetadata(trimmed.substringAfter('=').trim())
+            if (key.isNotBlank() && value.isNotBlank()) tags[key] = value
+        }
+        return tags
+    }
+
+    private fun unescapeFfmetadata(value: String): String {
+        val builder = StringBuilder(value.length)
+        var escaped = false
+        value.forEach { char ->
+            if (escaped) {
+                builder.append(
+                    when (char) {
+                        'n' -> '\n'
+                        't' -> '\t'
+                        else -> char
+                    },
+                )
+                escaped = false
+            } else if (char == '\\') {
+                escaped = true
+            } else {
+                builder.append(char)
+            }
+        }
+        if (escaped) builder.append('\\')
+        return builder.toString()
+    }
+
     private fun buildArguments(
         input: File,
         output: File,

@@ -71,6 +71,18 @@ data class Track(
     /** An on-device file: its id is its own content URI, so it is never a download to evict. */
     val isOnDevice: Boolean get() = localUri != null && localUri == id
 
+    /**
+     * Best available genre label, preferring the classic `genre` field and falling back to
+     * the first entry of the OpenSubsonic `genres` list. Server rows synced from a server
+     * that only fills `genres` still show up in genre lenses, playlists and details.
+     */
+    val primaryGenre: String?
+        get() = genre?.trim()?.takeIf { it.isNotBlank() }
+            ?: genres?.split(',', ';', '/')
+                ?.asSequence()
+                ?.map { it.trim() }
+                ?.firstOrNull { it.isNotBlank() }
+
     /** A YouTube Music row; its audio is resolved lazily from the video id. */
     val isYoutubeMusic: Boolean get() = AudioSourceType.isYoutubeId(id)
 
@@ -80,6 +92,14 @@ data class Track(
     val isHybrid: Boolean
         get() = audioSources.contains(AudioSourceType.LOCAL) &&
             audioSources.contains(AudioSourceType.SUBSONIC)
+
+    /**
+     * Identity for identical copies of the same recording: title, artist, album and
+     * whole-second duration, case/whitespace insensitive. Used to collapse duplicate rows
+     * and to hide one logical song.
+     */
+    val exactDuplicateKey: String
+        get() = exactDuplicateKeyOf(title, artist, album, durationMs)
 
     /** Server id for this song, or null for a device file or a YouTube Music row. */
     val subsonicId: String?
@@ -104,4 +124,52 @@ data class Track(
 
     /** True when the source itself is 24-bit or deeper, whatever the container. */
     val isHighBitDepth: Boolean get() = (bitsPerSample ?: 0) >= 24
+}
+
+/** Identity string shared by identical copies of a recording; used for collapse and hiding. */
+fun exactDuplicateKeyOf(
+    title: String,
+    artist: String,
+    album: String,
+    durationMs: Long,
+): String = buildString(96) {
+    append(title.trim().lowercase()).append('\u0000')
+    append(artist.trim().lowercase()).append('\u0000')
+    append(album.trim().lowercase()).append('\u0000')
+    append((durationMs / 1_000L).coerceAtLeast(0L))
+}
+
+/**
+ * Collapses exact duplicate rows in a library listing. The best copy survives: a downloaded
+ * or local file over a remote stream, then higher bitrate, then larger file. Order of first
+ * appearance is preserved so lists stay stable.
+ */
+fun List<Track>.withoutExactDuplicates(): List<Track> {
+    if (size < 2) return this
+    val kept = LinkedHashMap<String, Track>(size)
+    for (track in this) {
+        val key = track.exactDuplicateKey
+        val current = kept[key]
+        if (current == null) {
+            kept[key] = track
+        } else if (track.isBetterDuplicateThan(current)) {
+            kept[key] = track
+        }
+    }
+    return if (kept.size == size) this else kept.values.toList()
+}
+
+private fun Track.isBetterDuplicateThan(other: Track): Boolean {
+    val thisLocal = isDownloaded || isLocal || isOnDevice
+    val otherLocal = other.isDownloaded || other.isLocal || other.isOnDevice
+    if (thisLocal != otherLocal) return thisLocal
+    val thisRate = bitrateKbps ?: 0
+    val otherRate = other.bitrateKbps ?: 0
+    if (thisRate != otherRate) return thisRate > otherRate
+    val thisSize = sizeBytes ?: 0L
+    val otherSize = other.sizeBytes ?: 0L
+    if (thisSize != otherSize) return thisSize > otherSize
+    // Prefer a server row over a YouTube row when everything else matches; otherwise keep
+    // the first row seen so ordering is deterministic.
+    return !isYoutubeMusic && other.isYoutubeMusic
 }

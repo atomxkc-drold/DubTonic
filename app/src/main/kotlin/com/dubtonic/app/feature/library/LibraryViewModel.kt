@@ -14,6 +14,7 @@ import com.dubtonic.app.core.model.ArtistProfile
 import com.dubtonic.app.core.model.DownloadProgress
 import com.dubtonic.app.core.model.Playlist
 import com.dubtonic.app.core.model.Track
+import com.dubtonic.app.core.model.withoutExactDuplicates
 import com.dubtonic.app.core.result.AppResult
 import com.dubtonic.app.data.local.LocalLibraryRepository
 import com.dubtonic.app.data.local.LocalLibraryState
@@ -96,6 +97,7 @@ sealed interface LibraryIntent {
     data class PlayArtist(val artistId: String) : LibraryIntent
     data class PlayPlaylist(val playlistId: String) : LibraryIntent
     data object ShuffleAll : LibraryIntent
+    data class HideTrack(val key: String, val title: String) : LibraryIntent
     data object DismissMessage : LibraryIntent
 }
 
@@ -130,8 +132,36 @@ class LibraryViewModel @Inject constructor(
     private val syncCoordinator: com.dubtonic.app.data.sync.SyncCoordinator,
 ) : ViewModel() {
 
+    private val hiddenTrackKeys = settingsRepository.settings
+        .map { it.library.hiddenTrackKeys }
+        .distinctUntilChanged()
+
     /** Files found in the folders the user granted through the system picker. */
-    val local: StateFlow<LocalLibraryState> = localLibrary.state
+    val local: StateFlow<LocalLibraryState> = combine(
+        localLibrary.state,
+        hiddenTrackKeys,
+    ) { state, hidden ->
+        if (hidden.isEmpty()) {
+            state
+        } else {
+            state.copy(tracks = state.tracks.filterNot { localTrackHidden(it, hidden) })
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalLibraryState())
+
+    private fun localTrackHidden(
+        track: LocalTrack,
+        hidden: Set<String>,
+    ): Boolean = track.uri in hidden ||
+        track.canonicalId in hidden ||
+        com.dubtonic.app.core.model.exactDuplicateKeyOf(
+            track.title,
+            track.artist,
+            track.album,
+            track.durationMs,
+        ) in hidden
+
+    private var lastHiddenKeys: Set<String> = emptySet()
+    private var lastHiddenMessage: String? = null
 
     private val query = MutableStateFlow("")
     private val syncing = MutableStateFlow(false)
@@ -270,7 +300,46 @@ class LibraryViewModel @Inject constructor(
             is LibraryIntent.PlayArtist -> playArtist(intent.artistId)
             is LibraryIntent.PlayPlaylist -> playPlaylist(intent.playlistId)
             LibraryIntent.ShuffleAll -> shuffleAll()
-            LibraryIntent.DismissMessage -> message.value = null
+            is LibraryIntent.HideTrack -> hideTrack(intent.key, intent.title)
+            LibraryIntent.DismissMessage -> dismissMessageOrUndoHide()
+        }
+    }
+
+    private fun hideTrack(key: String, title: String) {
+        if (key.isBlank()) return
+        val keys = setOf(key)
+        viewModelScope.launch {
+            settingsRepository.update { current ->
+                current.copy(
+                    library = current.library.copy(
+                        hiddenTrackKeys = current.library.hiddenTrackKeys + keys,
+                    ),
+                )
+            }
+        }
+        val text = "Hidden \"$title\" · tap to undo"
+        lastHiddenKeys = keys
+        lastHiddenMessage = text
+        message.value = text
+    }
+
+    private fun dismissMessageOrUndoHide() {
+        val keys = lastHiddenKeys
+        if (keys.isNotEmpty() && message.value == lastHiddenMessage) {
+            viewModelScope.launch {
+                settingsRepository.update { current ->
+                    current.copy(
+                        library = current.library.copy(
+                            hiddenTrackKeys = current.library.hiddenTrackKeys - keys,
+                        ),
+                    )
+                }
+            }
+            message.value = "Song restored"
+            lastHiddenKeys = emptySet()
+            lastHiddenMessage = null
+        } else {
+            message.value = null
         }
     }
 
@@ -299,7 +368,7 @@ class LibraryViewModel @Inject constructor(
                     LibraryFilter.DOWNLOADED -> track.isDownloaded
                 }
             }
-            sortTracks(filtered, control.sort).map { track ->
+            sortTracks(filtered.withoutExactDuplicates(), control.sort).map { track ->
                 TrackUi(track = track, artworkUri = artworkFor(track.coverArtId))
             }
         } else {
@@ -315,7 +384,7 @@ class LibraryViewModel @Inject constructor(
                             track.artist.contains(q, true) ||
                             track.album.contains(q, true)
                         )
-                },
+                }.withoutExactDuplicates(),
                 control.sort,
             ).map { track -> TrackUi(track = track, artworkUri = artworkFor(track.coverArtId)) }
         } else {

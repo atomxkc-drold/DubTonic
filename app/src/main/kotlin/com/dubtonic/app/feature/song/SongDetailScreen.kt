@@ -1,11 +1,14 @@
 package com.dubtonic.app.feature.song
 
+import androidx.activity.compose.BackHandler
+
 import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
@@ -74,6 +78,7 @@ import com.dubtonic.app.feature.player.CodecQualityBadge
 import com.dubtonic.app.feature.player.PlaybackConnection
 import com.dubtonic.app.feature.player.PlayerViewModel
 import com.dubtonic.app.ui.components.SourcePill
+import com.dubtonic.app.feature.metadata.MetadataEditorSheet
 import com.dubtonic.app.feature.playlist.AddToPlaylistSheet
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.ChromeTopBar
@@ -175,6 +180,7 @@ fun SongDetailScreen(
     viewModel: SongDetailViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val track by viewModel.track.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val ui by playerViewModel.uiSettings.collectAsStateWithLifecycle()
@@ -183,6 +189,7 @@ fun SongDetailScreen(
     val density = LocalDensity.current
     var barHeight by remember { mutableStateOf(StickyBarEstimate) }
     var addToPlaylistIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showMetadataEditor by remember { mutableStateOf(false) }
 
     LaunchedEffect(trackId) { viewModel.bindTrack(trackId) }
 
@@ -267,6 +274,7 @@ fun SongDetailScreen(
                 }
 
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -306,6 +314,17 @@ fun SongDetailScreen(
                             modifier = Modifier.size(15.dp),
                         )
                         GlassPillText(if (track?.isDownloaded == true) "OFFLINE" else "DOWNLOAD")
+                    }
+                    if (track?.localUri != null) {
+                        GlassPill(onClick = { showMetadataEditor = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = "Edit metadata",
+                                tint = chrome.ink.copy(alpha = 0.75f),
+                                modifier = Modifier.size(15.dp),
+                            )
+                            GlassPillText("EDIT TAGS")
+                        }
                     }
                 }
 
@@ -386,7 +405,7 @@ fun SongDetailScreen(
                         FactRow("Duration", clockTime(it), cardInk)
                     }
                     track?.year?.let { FactRow("Year", "$it", cardInk) }
-                    track?.genre?.takeIf { it.isNotBlank() }?.let { FactRow("Genre", it, cardInk) }
+                    track?.primaryGenre?.let { FactRow("Genre", it, cardInk) }
                 }
 
                 Spacer(Modifier.height(24.dp))
@@ -437,6 +456,16 @@ fun SongDetailScreen(
         AddToPlaylistSheet(
             trackIds = addToPlaylistIds,
             onDismiss = { addToPlaylistIds = emptyList() },
+        )
+    }
+
+    val localUri = track?.localUri
+    if (showMetadataEditor && localUri != null) {
+        MetadataEditorSheet(
+            uri = localUri,
+            codec = track?.format.orEmpty(),
+            artworkUri = track?.coverArtId,
+            onDismiss = { showMetadataEditor = false },
         )
     }
 }

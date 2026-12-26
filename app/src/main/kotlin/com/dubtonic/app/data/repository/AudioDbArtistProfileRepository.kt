@@ -195,7 +195,18 @@ class AudioDbArtistProfileRepository @Inject constructor(
                         listOfNotNull(lookup.artist.name, lookup.artist.sortName),
                     )
                 if (accepted) {
-                    rememberMusicBrainz(artistId, name, lookup.artist, lookup.wiki)
+                    // Many MusicBrainz artists have no Wikipedia link (or the page has no lead
+                    // photo), which would leave the artist page and list rows without a face.
+                    // Borrow TheAudioDB's portrait/fanart in that case; facts stay MusicBrainz.
+                    val wiki = lookup.wiki
+                    val hasWikiArt = !wiki?.thumbnail?.source.isNullOrBlank() ||
+                        !wiki?.originalImage?.source.isNullOrBlank()
+                    val fallback = if (hasWikiArt) {
+                        null
+                    } else {
+                        (lookup(name, musicBrainzId) as? Lookup.Hit)?.artist
+                    }
+                    rememberMusicBrainz(artistId, name, lookup.artist, wiki, fallback)
                         ?.takeIf { it.isFound() }
                         ?.toModel()
                         ?: kept
@@ -209,25 +220,24 @@ class AudioDbArtistProfileRepository @Inject constructor(
         }
     }
 
-    /** MusicBrainz allows one request a second; the gate keeps the whole lookup under that. */
+    /** MusicBrainz allows one request a second; each call, including the follow-up lookup, waits its turn. */
     private suspend fun lookupMusicBrainz(
         name: String,
         musicBrainzId: String?,
     ): MusicBrainzLookup = mbGate.withLock {
-        val now = System.currentTimeMillis()
-        if (now < mbBlockedUntilMs) return@withLock MusicBrainzLookup.Unavailable
-        val wait = MB_MIN_GAP_MS - (now - mbLastRequestAtMs)
-        if (wait > 0) delay(wait)
+        if (System.currentTimeMillis() < mbBlockedUntilMs) return@withLock MusicBrainzLookup.Unavailable
         try {
             val artist = if (!musicBrainzId.isNullOrBlank()) {
-                musicBrainzApi.artist(musicBrainzId)
+                musicBrainzGet { musicBrainzApi.artist(musicBrainzId) }
             } else {
                 val query = "artist:\"" + name.replace("\"", "") + "\""
-                val found = musicBrainzApi.search(query).artists
+                val found = musicBrainzGet { musicBrainzApi.search(query) }.artists
                 val best = found.firstOrNull {
                     ArtistNameMatcher.matches(name, listOfNotNull(it.name, it.sortName))
                 } ?: found.firstOrNull()
-                best?.id?.takeIf { it.isNotBlank() }?.let { musicBrainzApi.artist(it) }
+                best?.id?.takeIf { it.isNotBlank() }?.let { id ->
+                    musicBrainzGet { musicBrainzApi.artist(id) }
+                }
             }
             if (artist == null) {
                 MusicBrainzLookup.Miss
@@ -235,12 +245,24 @@ class AudioDbArtistProfileRepository @Inject constructor(
                 MusicBrainzLookup.Hit(artist, wikipediaSummary(artist))
             }
         } catch (error: HttpException) {
-            if (error.code() == 429 || error.code() == 503) {
+            // 429 is a per-client quota, so pause the provider for a minute. 503 is the shared
+            // global limiter that RetryAfterInterceptor already retried; a final 503 skips only
+            // this lookup instead of hiding MusicBrainz for the next minute.
+            if (error.code() == 429) {
                 mbBlockedUntilMs = System.currentTimeMillis() + RATE_LIMIT_PAUSE_MS
             }
             MusicBrainzLookup.Unavailable
         } catch (error: Exception) {
             MusicBrainzLookup.Unavailable
+        }
+    }
+
+    /** Spaces every MusicBrainz request at least [MB_MIN_GAP_MS] apart, as their API policy asks. */
+    private suspend fun <T> musicBrainzGet(call: suspend () -> T): T {
+        val wait = MB_MIN_GAP_MS - (System.currentTimeMillis() - mbLastRequestAtMs)
+        if (wait > 0) delay(wait)
+        return try {
+            call()
         } finally {
             mbLastRequestAtMs = System.currentTimeMillis()
         }
@@ -264,14 +286,29 @@ class AudioDbArtistProfileRepository @Inject constructor(
         name: String,
         artist: MusicBrainzArtistDto,
         wiki: WikipediaSummaryDto?,
+        fallback: AudioDbArtistDto?,
     ): ArtistProfileEntity? {
-        val thumb = image(wiki?.thumbnail?.source) ?: image(wiki?.originalImage?.source)
-        val fanart = image(wiki?.originalImage?.source) ?: thumb
+        val thumb = image(wiki?.thumbnail?.source)
+            ?: image(wiki?.originalImage?.source)
+            ?: image(fallback?.strArtistThumb)
+            ?: image(fallback?.strArtistWideThumb)
+        val cutout = image(fallback?.strArtistCutout)
+        val fanart = image(wiki?.originalImage?.source)
+            ?: image(fallback?.strArtistFanart)
+            ?: image(fallback?.strArtistFanart2)
+            ?: image(fallback?.strArtistFanart3)
+            ?: image(fallback?.strArtistFanart4)
+            ?: image(fallback?.strArtistWideThumb)
+            ?: thumb
         val bio = wiki?.extract?.trim()?.takeIf { it.isNotEmpty() }
+            ?: cleanBio(fallback?.strBiography)
         val genre = artist.tags
             .maxByOrNull { it.count ?: 0 }
             ?.name
             ?.takeIf { it.isNotBlank() }
+            ?: fallback?.strGenre?.takeIf { it.isNotBlank() }
+        val country = artist.country?.takeIf { it.isNotBlank() }
+            ?: fallback?.strCountry?.takeIf { it.isNotBlank() }
         val sourceId = artist.id?.takeIf { it.isNotBlank() }
         if (sourceId == null && thumb == null && bio == null) {
             return rememberMiss(artistId, name)
@@ -283,10 +320,10 @@ class AudioDbArtistProfileRepository @Inject constructor(
             sourceId = sourceId,
             sourceName = artist.name?.takeIf { it.isNotBlank() },
             thumbUrl = thumb,
-            cutoutUrl = null,
+            cutoutUrl = cutout,
             fanartUrl = fanart,
             bio = bio,
-            country = artist.country?.takeIf { it.isNotBlank() },
+            country = country,
             members = null,
             genre = genre,
             fetchedAtMs = System.currentTimeMillis(),

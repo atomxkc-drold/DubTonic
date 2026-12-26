@@ -24,6 +24,9 @@ object CanonicalKeys {
     )
     private val nonAlphanumeric = Regex("[^a-z0-9]+")
     private val combiningMarks = Regex("\\p{M}+")
+    private val multipleSpaces = Regex("\\s+")
+    private val hex = "0123456789abcdef".toCharArray()
+    private val digest = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
 
     /** Lowercase, accent-folded, punctuation- and version-tag-free text for matching. */
     fun normalize(value: String?): String {
@@ -36,7 +39,7 @@ object CanonicalKeys {
         text = featured.replace(text, " ")
         text = versionTags.replace(text, " ")
         text = nonAlphanumeric.replace(text, " ")
-        return text.trim().replace(Regex("\\s+"), " ")
+        return multipleSpaces.replace(text.trim(), " ")
     }
 
     fun normalizeLinkKey(value: String?): String = normalize(value)
@@ -66,7 +69,13 @@ object CanonicalKeys {
         ID_PREFIX + hash("explicit|" + normalizeLinkKey(linkKey))
 
     fun hash(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-        return digest.take(12).joinToString("") { byte -> "%02x".format(byte) }
+        val bytes = digest.get()!!.apply { reset() }.digest(value.toByteArray(Charsets.UTF_8))
+        val out = CharArray(24)
+        for (index in 0 until 12) {
+            val byte = bytes[index].toInt() and 0xFF
+            out[index * 2] = hex[byte ushr 4]
+            out[index * 2 + 1] = hex[byte and 0x0F]
+        }
+        return String(out)
     }
 }

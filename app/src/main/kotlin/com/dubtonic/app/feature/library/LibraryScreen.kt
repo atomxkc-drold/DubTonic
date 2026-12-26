@@ -1,5 +1,7 @@
 package com.dubtonic.app.feature.library
 
+import androidx.activity.compose.BackHandler
+
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -36,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -85,14 +88,17 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dubtonic.app.ui.motion.motionBlurScroll
+import com.dubtonic.app.ui.motion.trackScrollActivity
 import coil3.compose.AsyncImage
 import com.dubtonic.app.feature.player.AudioQuality
 import com.dubtonic.app.data.local.LocalTrack
+import com.dubtonic.app.feature.hints.hintAnchor
 import com.dubtonic.app.feature.player.CodecQualityBadge
 import com.dubtonic.app.feature.player.MiniPlayer
 import com.dubtonic.app.feature.player.PlayerViewModel
 import com.dubtonic.app.feature.player.QueueSheet
 import com.dubtonic.app.feature.player.ArtworkBackdrop
+import com.dubtonic.app.feature.metadata.MetadataEditorSheet
 import com.dubtonic.app.feature.player.isHiResPlayback
 import com.dubtonic.app.feature.player.audioQuality
 import com.dubtonic.app.feature.playlist.AddToPlaylistSheet
@@ -167,6 +173,7 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val local by viewModel.local.collectAsStateWithLifecycle()
@@ -184,8 +191,10 @@ fun LibraryScreen(
     val density = LocalDensity.current
     var barHeight by remember { mutableStateOf(StickyBarEstimate) }
     var showQueue by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
     var queueFromMiniPlayer by remember { mutableStateOf(false) }
     var addToPlaylistIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var editMetadataTrack by remember { mutableStateOf<LocalTrack?>(null) }
 
     // Home's Playlists pill lands here: open that section instead of the default Songs tab.
     // Only once per back-stack entry: coming back from an artist or album must keep whatever
@@ -231,6 +240,7 @@ fun LibraryScreen(
                         queueFromMiniPlayer = true
                         showQueue = true
                     },
+                    onOpenEqualizer = { showEqualizer = true },
                     onDismiss = playerViewModel::dismissMiniPlayer,
                     format = details?.format ?: localTrack?.codec,
                     hiRes = isHiResPlayback(details, localTrack),
@@ -280,6 +290,7 @@ fun LibraryScreen(
                         enabled = ui.scrollBlurMode == ScrollBlurMode.MOTION && !ui.reducedMotion,
                         intensityPercent = ui.motionBlurIntensity,
                     )
+                    .trackScrollActivity()
                     .padding(horizontal = 16.dp),
             ) {
                 if (stickyBar) {
@@ -331,7 +342,7 @@ fun LibraryScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
                     colors = chromeFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().hintAnchor("library.search"),
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -339,6 +350,7 @@ fun LibraryScreen(
                 SectionSelector(
                     selected = state.section,
                     onSelect = { viewModel.onIntent(LibraryIntent.SectionChanged(it)) },
+                    modifier = Modifier.hintAnchor("library.sections"),
                 )
 
                 if (state.section == LibrarySection.LOCAL) {
@@ -475,6 +487,20 @@ fun LibraryScreen(
                             }?.track?.id
                             addToPlaylistIds = listOf(serverId ?: id)
                         },
+                        onHide = { track ->
+                            viewModel.onIntent(
+                                LibraryIntent.HideTrack(
+                                    com.dubtonic.app.core.model.exactDuplicateKeyOf(
+                                        track.title,
+                                        track.artist,
+                                        track.album,
+                                        track.durationMs,
+                                    ),
+                                    track.title,
+                                ),
+                            )
+                        },
+                        onEditMetadata = { track -> editMetadataTrack = track },
                     )
                     LibrarySection.ALBUMS -> AlbumsContent(
                         state = state,
@@ -557,6 +583,22 @@ fun LibraryScreen(
             AddToPlaylistSheet(
                 trackIds = addToPlaylistIds,
                 onDismiss = { addToPlaylistIds = emptyList() },
+            )
+        }
+
+        editMetadataTrack?.let { track ->
+            MetadataEditorSheet(
+                uri = track.uri,
+                codec = track.codec,
+                artworkUri = track.artworkUri,
+                onDismiss = { editMetadataTrack = null },
+            )
+        }
+
+        if (showEqualizer) {
+            com.dubtonic.app.feature.player.EqualizerHost(
+                viewModel = playerViewModel,
+                onDismiss = { showEqualizer = false },
             )
         }
     }

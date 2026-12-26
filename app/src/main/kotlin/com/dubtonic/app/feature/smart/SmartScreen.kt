@@ -1,5 +1,7 @@
 package com.dubtonic.app.feature.smart
 
+import androidx.activity.compose.BackHandler
+
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -83,6 +85,7 @@ fun SmartScreen(
     onBack: () -> Unit,
     viewModel: SmartViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val status by viewModel.status.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val chrome = LocalChrome.current

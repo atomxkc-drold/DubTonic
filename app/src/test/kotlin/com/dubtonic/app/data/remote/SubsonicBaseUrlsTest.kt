@@ -29,4 +29,14 @@ class SubsonicBaseUrlsTest {
         assertTrue(SubsonicBaseUrls.isLocalHost("nas.lan:4533"))
         assertFalse(SubsonicBaseUrls.isLocalHost("demo.navidrome.org"))
     }
+
+    @Test
+    fun validityAcceptsRealServerUrlsOnly() {
+        assertTrue(SubsonicBaseUrls.isValid("music.example.com"))
+        assertTrue(SubsonicBaseUrls.isValid("http://192.168.1.10:4533"))
+        assertFalse(SubsonicBaseUrls.isValid(""))
+        assertFalse(SubsonicBaseUrls.isValid("   "))
+        assertFalse(SubsonicBaseUrls.isValid("http://"))
+        assertFalse(SubsonicBaseUrls.isValid("not a url"))
+    }
 }

@@ -43,6 +43,7 @@ import com.dubtonic.app.ui.image.AlbumColors
 import com.dubtonic.app.ui.image.BackdropStore
 import com.dubtonic.app.ui.image.AlbumPaletteRepository
 import com.dubtonic.app.ui.image.toStoredPalette
+import java.io.File
 import java.util.UUID
 import com.dubtonic.app.ui.image.AppImageLoader
 import com.dubtonic.app.ui.image.renderAppBackdrop
@@ -247,6 +248,7 @@ class SettingsViewModel @Inject constructor(
                 var bytes = 0L
                 runCatching {
                     imageLoader.loader.memoryCache?.clear()
+                    paletteRepository.clearCache()
                     imageLoader.loader.diskCache?.let { cache ->
                         bytes += cache.size
                         cache.clear()
@@ -343,6 +345,15 @@ class SettingsViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = SettingsUiState(),
     )
+
+    fun setHintsEnabled(enabled: Boolean) = update {
+        it.copy(hints = it.hints.copy(enabled = enabled))
+    }
+
+    /** Clears the toured-screen list so hints appear once on every screen again. */
+    fun resetHints() = update {
+        it.copy(hints = it.hints.copy(enabled = true, visitedScreens = emptyList()))
+    }
 
     /** Reopens the first-run welcome without touching any connection or library data. */
     fun replayWelcome() {
@@ -514,6 +525,41 @@ class SettingsViewModel @Inject constructor(
         it.copy(ui = it.ui.copy(animationScale = value))
     }
 
+    fun setUiScale(value: Float) = update {
+        it.copy(ui = it.ui.copy(uiScale = value.coerceIn(0.80f, 1.20f)))
+    }
+
+    fun setCustomBackgroundImage(uri: Uri) {
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                runCatching {
+                    val out = File(context.filesDir, "custom_background.img")
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error("Image could not be opened")
+                    input.use { source -> out.outputStream().use { source.copyTo(it) } }
+                    out.absolutePath
+                }.getOrNull()
+            }
+            if (path != null) {
+                update { it.copy(ui = it.ui.copy(customBackgroundPath = path)) }
+            }
+        }
+    }
+
+    fun setCustomBackgroundTint(value: Float) = update {
+        it.copy(ui = it.ui.copy(customBackgroundTint = value.coerceIn(0f, 0.85f)))
+    }
+
+    fun clearCustomBackgroundImage() {
+        viewModelScope.launch {
+            val old = repository.settings.value.ui.customBackgroundPath
+            update { it.copy(ui = it.ui.copy(customBackgroundPath = null)) }
+            if (old != null) {
+                withContext(Dispatchers.IO) { runCatching { File(old).delete() } }
+            }
+        }
+    }
+
     fun setGlassAlpha(value: Float) = update {
         it.copy(ui = it.ui.copy(glassAlpha = value))
     }
@@ -522,9 +568,85 @@ class SettingsViewModel @Inject constructor(
         it.copy(streamLinks = it.streamLinks.copy(enabled = enabled))
     }
 
+    fun setStatusBarVisibility(value: com.dubtonic.app.domain.settings.BarVisibility) = update {
+        it.copy(systemBars = it.systemBars.copy(statusBar = value))
+    }
+
+    fun setNavigationBarVisibility(value: com.dubtonic.app.domain.settings.BarVisibility) = update {
+        it.copy(systemBars = it.systemBars.copy(navigationBar = value))
+    }
+
     fun toggleStreamPlatform(platform: com.dubtonic.app.domain.stream.StreamPlatform, on: Boolean) = update {
         val current = it.streamLinks.platforms
         it.copy(streamLinks = it.streamLinks.copy(platforms = if (on) current + platform else current - platform))
+    }
+
+    /** Adds or edits a custom artist link. New icon images are copied into app-private storage. */
+    fun saveCustomStreamLink(
+        id: String?,
+        label: String,
+        kind: com.dubtonic.app.domain.stream.CustomStreamKind,
+        target: String,
+        iconUri: Uri?,
+    ) {
+        val cleanLabel = label.trim().take(48)
+        val cleanTarget = target.trim().take(2_048)
+        if (cleanLabel.isBlank() || cleanTarget.isBlank()) return
+        viewModelScope.launch {
+            val resolvedId = id ?: UUID.randomUUID().toString()
+            val existing = repository.settings.value.streamLinks.customLinks
+                .firstOrNull { it.id == resolvedId }
+            var iconPath = if (kind == com.dubtonic.app.domain.stream.CustomStreamKind.APP) {
+                null
+            } else {
+                existing?.iconPath
+            }
+            if (iconUri != null) {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dir = File(context.filesDir, "stream_icons").apply { mkdirs() }
+                        val out = File(dir, "$resolvedId.img")
+                        val input = context.contentResolver.openInputStream(iconUri)
+                            ?: error("Image could not be opened")
+                        input.use { source -> out.outputStream().use { source.copyTo(it) } }
+                        out.absolutePath
+                    }.getOrNull()
+                }
+                if (saved != null) iconPath = saved
+            }
+            val link = com.dubtonic.app.domain.stream.CustomStreamLink(
+                id = resolvedId,
+                label = cleanLabel,
+                kind = kind,
+                target = cleanTarget,
+                iconPath = iconPath,
+            )
+            update { settings ->
+                val current = settings.streamLinks.customLinks
+                val next = if (current.any { it.id == resolvedId }) {
+                    current.map { if (it.id == resolvedId) link else it }
+                } else {
+                    (current + link).takeLast(30)
+                }
+                settings.copy(streamLinks = settings.streamLinks.copy(customLinks = next))
+            }
+        }
+    }
+
+    fun deleteCustomStreamLink(id: String) {
+        viewModelScope.launch {
+            val removed = repository.settings.value.streamLinks.customLinks
+                .firstOrNull { it.id == id }
+            update { settings ->
+                settings.copy(
+                    streamLinks = settings.streamLinks.copy(
+                        customLinks = settings.streamLinks.customLinks.filterNot { it.id == id },
+                    ),
+                )
+            }
+            val path = removed?.iconPath ?: return@launch
+            withContext(Dispatchers.IO) { runCatching { File(path).delete() } }
+        }
     }
 
     fun setLibraryTitle(title: String) = update {
@@ -725,6 +847,15 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** Replaces all ten band gains in one write (presets, curve drags). */
+    fun setEqualizerBands(bands: List<com.dubtonic.app.domain.settings.EqualizerBand>) = update {
+        it.copy(
+            playback = it.playback.copy(
+                equalizer = it.playback.equalizer.copy(bands = bands.take(16)),
+            ),
+        )
+    }
+
     /** Back to the flat ten-band curve. */
     fun resetEqualizerBands() = update {
         it.copy(
@@ -764,6 +895,19 @@ class SettingsViewModel @Inject constructor(
      * Limits the library sync to the chosen server folders. Empty means all folders.
      * Applying a selection starts a sync so the prune of the other folders happens now.
      */
+    /** Brings every song hidden from Library back in one tap. */
+    fun restoreHiddenSongs() = update {
+        it.copy(library = it.library.copy(hiddenTrackKeys = emptySet()))
+    }
+
+    fun unhideTrack(key: String) = update {
+        it.copy(
+            library = it.library.copy(
+                hiddenTrackKeys = it.library.hiddenTrackKeys - key,
+            ),
+        )
+    }
+
     fun setMusicFolderIds(ids: List<String>) {
         viewModelScope.launch {
             repository.update {
@@ -833,6 +977,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setYoutubeEnabled(enabled: Boolean) = update {
         it.copy(youtube = it.youtube.copy(enabled = enabled))
+    }
+
+    fun setYoutubePatchedEngine(enabled: Boolean) = update {
+        it.copy(youtube = it.youtube.copy(usePatchedEngine = enabled))
     }
 
     /** Packages offered by the Download button on a YouTube Music song. */

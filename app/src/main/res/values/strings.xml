@@ -145,10 +145,18 @@
     <string name="soundpulse_forgotten">FORGOTTEN FAVOURITE</string>
     <string name="soundpulse_dna">AUDIO DNA</string>
     <string name="soundpulse_tracks_hint">%1$d TRACKS</string>
+    <plurals name="soundpulse_library_tracks">
+        <item quantity="one">%1$d TRACK</item>
+        <item quantity="other">%1$d TRACKS</item>
+    </plurals>
     <string name="soundpulse_profile">LISTENING PROFILE</string>
     <string name="soundpulse_avg_age">AVG TRACK AGE</string>
     <string name="soundpulse_peak_year">PEAK YEAR</string>
     <string name="soundpulse_years">%1$d YRS</string>
+    <plurals name="soundpulse_age_years">
+        <item quantity="one">%1$d YR</item>
+        <item quantity="other">%1$d YRS</item>
+    </plurals>
     <string name="soundpulse_decades">DECADES</string>
     <string name="soundpulse_genres">GENRES</string>
     <string name="soundpulse_formats">FORMATS</string>
@@ -156,7 +164,10 @@
     <string name="soundpulse_hi_res">HI-RES</string>
     <string name="soundpulse_lossless">LOSSLESS</string>
     <string name="soundpulse_quality_value">%1$s %2$d%%</string>
-    <string name="soundpulse_kbps">%1$d KBPS</string>
+    <string name="soundpulse_kbps">%1$d kbps</string>
+    <string name="soundpulse_no_listening">No listening in this window yet</string>
+    <string name="soundpulse_time_of_day">TIME OF DAY</string>
+    <string name="soundpulse_weekdays">DAY OF WEEK</string>
     <string name="soundpulse_top_artists">TOP ARTISTS</string>
     <string name="soundpulse_top_tracks">TOP TRACKS</string>
     <string name="soundpulse_top_albums">TOP ALBUMS</string>
@@ -200,7 +211,7 @@
     <string name="download_cache_caption">Stored on this phone for offline playback</string>
     <string name="download_cache_busy">Saving to the offline folder…</string>
     <string name="download_cache_cached">CACHED</string>
-    <string name="settings_youtube_note">Cookies stay encrypted on this phone and are only sent to Google. DubTonic never sees your password. Streaming needs a network connection. To save a song, pick a download app above and use the download button on Now Playing.</string>
+    <string name="settings_youtube_note">Sign in opens Google\'s own page inside DubTonic and keeps the resulting session encrypted on this phone. Streaming needs a network connection. To save a song, pick a download app above and use the download button on Now Playing.</string>
     <string name="top_overall_songs">Top tracks</string>
     <string name="youtube_explore">Explore</string>
     <string name="youtube_more">More</string>
@@ -275,6 +286,9 @@
     <string name="cd_web_forward">Forward in web player</string>
     <string name="cd_cancel">Cancel</string>
     <string name="youtube_library_section">Your library</string>
+    <string name="youtube_pin_playlist">Pin playlist to top</string>
+    <string name="youtube_unpin_playlist">Unpin playlist</string>
+    <string name="youtube_pin_limit">You can pin up to 5 playlists</string>
     <string name="youtube_library_empty_title">Nothing in your library yet</string>
     <string name="youtube_library_empty_body">Save a playlist or like a song on music.youtube.com, then refresh here.</string>
     <string name="youtube_playlist_empty_title">This playlist is empty</string>
@@ -282,9 +296,9 @@
     <string name="youtube_search_empty_title">Search YouTube Music</string>
     <string name="youtube_search_empty_body">Type a song, artist or album. Results play in the same queue as the rest of your library.</string>
     <string name="youtube_search_section">YouTube results</string>
-    <string name="youtube_connect_title">Connect YouTube Music</string>
-    <string name="youtube_connect_body">Public search already works. Sign in with a music.youtube.com cookie export to see your playlists, liked songs and history here.</string>
-    <string name="youtube_connect_action">Open settings</string>
+    <string name="youtube_connect_title">Sign in to YouTube Music</string>
+    <string name="youtube_connect_body">Public home, search and new music work signed out. Sign in with your Google account inside DubTonic to load your library, playlists, liked songs and personalised home.</string>
+    <string name="youtube_connect_action">Sign in with Google</string>
 
     <!-- First-run welcome and source setup -->
     <string name="onboarding_tagline">where\'s your music?</string>

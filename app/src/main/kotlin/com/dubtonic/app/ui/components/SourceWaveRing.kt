@@ -6,9 +6,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -49,8 +54,35 @@ fun SourceWaveRing(
     animate: Boolean,
     modifier: Modifier = Modifier,
     fallbackColor: Color = BrandGold,
+    onClick: (() -> Unit)? = null,
 ) {
     val accent = if (source == null) fallbackColor else sourceRingColor(source)
+    val clickModifier = if (onClick != null) {
+        Modifier
+            .semantics { contentDescription = "Open equalizer" }
+            // Consume the whole gesture so a host mini player's own tap recognizer does
+            // not also fire and open Now Playing.
+            .pointerInput(onClick) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    var released = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            released = true
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                    }
+                    if (released) onClick.invoke()
+                }
+            }
+    } else {
+        Modifier
+    }
     val phase: State<Float>? = if (animate && playing) {
         rememberInfiniteTransition(label = "sourceRing").animateFloat(
             initialValue = 0f,
@@ -64,7 +96,7 @@ fun SourceWaveRing(
         null
     }
 
-    Canvas(modifier) {
+    Canvas(modifier.then(clickModifier)) {
         val animatedPhase = phase?.value ?: 0f
         val extent = size.minDimension
         if (extent <= 0f) return@Canvas

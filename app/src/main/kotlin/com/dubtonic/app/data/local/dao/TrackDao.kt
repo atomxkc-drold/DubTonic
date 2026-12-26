@@ -26,6 +26,29 @@ interface TrackDao {
     @Query("SELECT id FROM tracks WHERE id LIKE 'yt:%' AND isFavorite = 1")
     fun observeYoutubeFavoriteIds(): Flow<List<String>>
 
+    /** Recently played YouTube Music songs, newest first, for the YT Music home shelves. */
+    @Query(
+        """
+        SELECT t.* FROM tracks t
+        INNER JOIN play_stats s ON s.trackId = t.id
+        WHERE t.id LIKE 'yt:%' AND s.lastPlayedAtMs > 0
+        ORDER BY s.lastPlayedAtMs DESC
+        LIMIT :limit
+        """
+    )
+    fun observeYoutubeRecentlyPlayed(limit: Int): Flow<List<TrackEntity>>
+
+    /** Favourite YouTube Music songs, for the Liked Songs shelf on the YT home. */
+    @Query(
+        """
+        SELECT * FROM tracks
+        WHERE id LIKE 'yt:%' AND isFavorite = 1
+        ORDER BY title COLLATE NOCASE
+        LIMIT :limit
+        """
+    )
+    fun observeYoutubeFavorites(limit: Int): Flow<List<TrackEntity>>
+
     /** Downloads live under filesDir/downloads; this is the "cache" share of the dial. */
     @Query("SELECT COUNT(*) FROM tracks WHERE localUri LIKE '%/downloads/%'")
     fun observeDownloadCount(): Flow<Int>
@@ -117,6 +140,9 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
 
     /** Drops pure server rows for removed albums; downloads and local files stay. */
     @Query("DELETE FROM tracks WHERE albumId IN (:ids) AND localUri IS NULL")

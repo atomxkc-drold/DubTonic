@@ -17,6 +17,7 @@ import com.dubtonic.app.core.model.PlaylistAddOutcome
 import com.dubtonic.app.core.model.PlaylistExportTrack
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.core.model.UnifiedTrack
+import com.dubtonic.app.core.model.withoutExactDuplicates
 import com.dubtonic.app.core.result.AppError
 import com.dubtonic.app.core.result.AppResult
 import com.dubtonic.app.core.util.M3u8Writer
@@ -55,6 +56,7 @@ import com.dubtonic.app.data.remote.subsonicCall
 import com.dubtonic.app.data.remote.toAlbum
 import com.dubtonic.app.data.remote.toArtist
 import com.dubtonic.app.data.remote.toPlaylist
+import com.dubtonic.app.data.remote.hasGenreMetadata
 import com.dubtonic.app.data.remote.toTrack
 import com.dubtonic.app.data.remote.validated
 import com.dubtonic.app.domain.repository.MusicRepository
@@ -91,6 +93,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -133,17 +136,31 @@ class SubsonicMusicRepository @Inject constructor(
      * separate list of entities and merge it with the canonical index; on a 10k-track library
      * that was several copies of the same objects and several times the work.
      */
+    private val hiddenTrackKeys: Flow<Set<String>> =
+        settings.settings
+            .map { it.library.hiddenTrackKeys }
+            .distinctUntilChanged()
+
+    /** Builds the library view: canonical merge, collapse exact copies, then drop hidden. */
+    private fun List<TrackEntity>.toVisibleTracks(
+        index: com.dubtonic.app.data.canonical.CanonicalIndex,
+        hidden: Set<String>,
+    ): List<Track> = map { entity ->
+        val track = entity.toModel()
+        CanonicalMerger.merge(index.unifiedFor(track.id), track)
+    }.withoutExactDuplicates().filterNot {
+        it.id in hidden || it.exactDuplicateKey in hidden
+    }
+
     private val tracksFlow: StateFlow<List<Track>> =
         combine(
             // A sync writes one album at a time; without the debounce every chunk re-emitted
             // the whole table and remapped every track. 120 ms coalesces the burst.
             trackDao.observeAll().debounce(120),
             canonicalLibrary.index,
-        ) { entities, index ->
-            entities.map { entity ->
-                val track = entity.toModel()
-                CanonicalMerger.merge(index.unifiedFor(track.id), track)
-            }
+            hiddenTrackKeys,
+        ) { entities, index, hidden ->
+            entities.toVisibleTracks(index, hidden)
         }.stateIn(libraryScope, SharingStarted.Eagerly, emptyList())
 
     private val _downloadProgress = MutableStateFlow<DownloadProgress?>(null)
@@ -155,10 +172,10 @@ class SubsonicMusicRepository @Inject constructor(
     override suspend fun tracksSnapshot(): List<Track> {
         canonicalLibrary.ensureLoaded()
         val index = canonicalLibrary.index.value
-        return trackDao.all().map { entity ->
-            val track = entity.toModel()
-            CanonicalMerger.merge(index.unifiedFor(track.id), track)
-        }
+        return trackDao.all().toVisibleTracks(
+            index,
+            settings.settings.value.library.hiddenTrackKeys,
+        )
     }
 
     override fun observeTrackCount(): Flow<Int> = trackDao.observeCount()
@@ -188,7 +205,7 @@ class SubsonicMusicRepository @Inject constructor(
             playlistDao.observeCoverRows(),
         ) { entities, covers ->
             withCovers(entities, covers)
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observePlaylist(playlistId: String): Flow<Playlist?> =
         combine(
@@ -200,7 +217,7 @@ class SubsonicMusicRepository @Inject constructor(
                     .take(PLAYLIST_COVER_LIMIT)
                     .map { it.coverArtId }
             )
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun serverConfigured(): Boolean = credentials.current() != null
 
@@ -461,12 +478,16 @@ class SubsonicMusicRepository @Inject constructor(
     }
 
     override fun observePlaylistTracks(playlistId: String): Flow<List<Track>> =
-        combine(playlistDao.observeTracks(playlistId), canonicalLibrary.index) { entities, index ->
+        combine(
+            playlistDao.observeTracks(playlistId),
+            canonicalLibrary.index,
+            hiddenTrackKeys,
+        ) { entities, index, hidden ->
             entities.map { entity ->
                 val track = entity.toModel()
                 CanonicalMerger.merge(index.unifiedFor(track.id), track)
-            }
-        }
+            }.filterNot { it.id in hidden || it.exactDuplicateKey in hidden }
+        }.flowOn(Dispatchers.Default)
 
     override fun observePlayCounts(): Flow<Map<String, Int>> =
         playStatsDao.observeAll()
@@ -476,44 +497,44 @@ class SubsonicMusicRepository @Inject constructor(
     override fun observePlayEvents(): Flow<List<PlayEvent>> =
         playStatsDao.observeEvents().map { rows ->
             rows.map { PlayEvent(trackId = it.trackId, playedAtMs = it.playedAtMs) }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observePlayStats(): Flow<List<PlayStat>> =
         playStatsDao.observeAll().map { rows ->
             rows.map { PlayStat(it.trackId, it.playCount, it.lastPlayedAtMs) }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeTopPlayed(limit: Int): Flow<List<Track>> =
-        combine(playStatsDao.observeTopPlayed(limit), canonicalLibrary.index) { entities, index ->
-            entities.map { entity ->
-                val track = entity.toModel()
-                CanonicalMerger.merge(index.unifiedFor(track.id), track)
-            }
-        }
+        combine(
+            playStatsDao.observeTopPlayed(limit),
+            canonicalLibrary.index,
+            hiddenTrackKeys,
+        ) { entities, index, hidden -> entities.toVisibleTracks(index, hidden) }
+            .flowOn(Dispatchers.Default)
 
     override fun observeRecentlyPlayed(limit: Int): Flow<List<Track>> =
-        combine(playStatsDao.observeRecentlyPlayed(limit), canonicalLibrary.index) { entities, index ->
-            entities.map { entity ->
-                val track = entity.toModel()
-                CanonicalMerger.merge(index.unifiedFor(track.id), track)
-            }
-        }
+        combine(
+            playStatsDao.observeRecentlyPlayed(limit),
+            canonicalLibrary.index,
+            hiddenTrackKeys,
+        ) { entities, index, hidden -> entities.toVisibleTracks(index, hidden) }
+            .flowOn(Dispatchers.Default)
 
     override fun observeTopRated(limit: Int): Flow<List<Track>> =
-        combine(trackDao.observeTopRated(limit), canonicalLibrary.index) { entities, index ->
-            entities.map { entity ->
-                val track = entity.toModel()
-                CanonicalMerger.merge(index.unifiedFor(track.id), track)
-            }
-        }
+        combine(
+            trackDao.observeTopRated(limit),
+            canonicalLibrary.index,
+            hiddenTrackKeys,
+        ) { entities, index, hidden -> entities.toVisibleTracks(index, hidden) }
+            .flowOn(Dispatchers.Default)
 
     override fun observeNeverPlayed(limit: Int): Flow<List<Track>> =
-        combine(playStatsDao.observeUnplayed(limit), canonicalLibrary.index) { entities, index ->
-            entities.map { entity ->
-                val track = entity.toModel()
-                CanonicalMerger.merge(index.unifiedFor(track.id), track)
-            }
-        }
+        combine(
+            playStatsDao.observeUnplayed(limit),
+            canonicalLibrary.index,
+            hiddenTrackKeys,
+        ) { entities, index, hidden -> entities.toVisibleTracks(index, hidden) }
+            .flowOn(Dispatchers.Default)
 
     override suspend fun recordPlay(trackId: String) {
         if (trackId.isBlank()) return
@@ -538,11 +559,12 @@ class SubsonicMusicRepository @Inject constructor(
     override fun search(query: String): Flow<List<Track>> {
         val ftsQuery = query.toFtsQuery()
         if (ftsQuery.isBlank()) return flowOf(emptyList())
-        return combine(trackDao.search(ftsQuery), canonicalLibrary.index) { entities, index ->
-            entities.map { entity ->
-                val track = entity.toModel()
-                CanonicalMerger.merge(index.unifiedFor(track.id), track)
-            }
+        return combine(
+            trackDao.search(ftsQuery),
+            canonicalLibrary.index,
+            hiddenTrackKeys,
+        ) { entities, index, hidden ->
+            entities.toVisibleTracks(index, hidden)
         }
     }
 
@@ -720,7 +742,11 @@ class SubsonicMusicRepository @Inject constructor(
             // trips a request-rate limit. Only a complete listing is trusted.
             val bulk = runCatching { fetchBulkSongs() }
                 .getOrDefault(SongBulk(emptyList(), complete = false))
-            if (bulk.complete && bulk.songs.isNotEmpty()) {
+            // Only trust the bulk listing if it actually carries genre data. Some Subsonic
+            // servers return songs from search3 without the genre field; in that case fall
+            // back to the per-album getAlbum crawl which always returns full song metadata.
+            val bulkHasGenre = bulk.songs.any { it.hasGenreMetadata() }
+            if (bulk.complete && bulk.songs.isNotEmpty() && bulkHasGenre) {
                 bulk.songs.chunked(UPSERT_CHUNK_SIZE).forEach { chunk ->
                     trackDao.upsertSynced(chunk.map { it.toTrack(now).toEntity() })
                 }
@@ -743,6 +769,10 @@ class SubsonicMusicRepository @Inject constructor(
                 albumCount = uniqueAlbums.size
                 runCatching { albumDao.markAllSynced(now) }
             } else {
+            // A server whose search3 omits genres may already have albums stamped as
+            // synced from an earlier bulk pass. Clear those stamps once per server so the
+            // crawl below backfills genre on every existing song immediately.
+            if (bulk.complete && bulk.songs.isNotEmpty()) backfillGenresOnce()
             // A row in `albums` is metadata, not proof that its songs ever arrived. Mark
             // track-less albums as unsynced so an interrupted crawl resumes next run.
             runCatching { albumDao.resetAlbumsWithoutTracks() }
@@ -842,6 +872,21 @@ class SubsonicMusicRepository @Inject constructor(
      */
 
     private data class SongBulk(val songs: List<SongDto>, val complete: Boolean)
+
+    /**
+     * Clears album sync stamps once per server when the bulk song listing has no genres.
+     * The normal ALBUM_REFRESH_MS window would otherwise leave previously bulk-synced
+     * albums without genres for up to six hours. The stamp is per base URL so switching
+     * servers runs the backfill for the new catalog too.
+     */
+    private suspend fun backfillGenresOnce() {
+        val baseUrl = runCatching { credentials.current()?.baseUrl }.getOrNull() ?: "default"
+        val prefs = context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
+        val key = "genre_backfill_v1_$baseUrl"
+        if (prefs.getBoolean(key, false)) return
+        runCatching { albumDao.resetAllSynced() }
+        prefs.edit().putBoolean(key, true).apply()
+    }
 
     /**
      * Paged `search3` with an empty query: Navidrome/OpenSubsonic returns the whole song
@@ -1180,7 +1225,7 @@ class SubsonicMusicRepository @Inject constructor(
                         )
 
                     val directory = evictor.downloadsDir.apply { mkdirs() }
-                    val extension = track.format?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: "audio"
+                    val extension = track.format?.takeIf { it.matches(SAFE_EXTENSION) } ?: "audio"
                     val target = File(directory, "${downloadId.safeFileName()}.$extension")
                     val temporary = File(directory, "${downloadId.safeFileName()}.part")
                     val expectedBytes = body.contentLength()
@@ -1428,11 +1473,11 @@ class SubsonicMusicRepository @Inject constructor(
             !startsWith(CanonicalKeys.ID_PREFIX) &&
             !AudioSourceType.isYoutubeId(this)
 
-    private fun String.safeFileName(): String =
-        replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+    private fun String.safeFileName(): String = replace(UNSAFE_FILENAME, "_").take(120)
 
     private companion object {
         const val TAG = "DubTonicDownload"
+        const val SYNC_PREFS_NAME = "subsonic_sync"
         const val ARTIST_PAGE_SIZE = 500
         const val ALBUM_PAGE_SIZE = 500
         const val MAX_ARTIST_PAGES = 20
@@ -1450,16 +1495,20 @@ class SubsonicMusicRepository @Inject constructor(
         const val SONG_PAGE_SIZE = 500
         const val MAX_SONG_PAGES = 400
         const val PLAYLIST_FETCH_CONCURRENCY = 3
-        const val COPY_BUFFER_BYTES = 64 * 1024
+        const val COPY_BUFFER_BYTES = 256 * 1024
         const val PROGRESS_INTERVAL_MS = 200L
         const val PLAYLIST_COVER_LIMIT = 4
         const val REMOTE_CHUNK_SIZE = 200
+        val SAFE_EXTENSION = Regex("[A-Za-z0-9]{1,8}")
+        val UNSAFE_FILENAME = Regex("[^A-Za-z0-9._-]")
     }
 }
 
+private val WHITESPACE_SPLIT = Regex("\\s+")
+
 internal fun String.toFtsQuery(): String =
     trim()
-        .split(Regex("\\s+"))
+        .split(WHITESPACE_SPLIT)
         .asSequence()
         .filter { it.isNotBlank() }
         .map { token -> "\"" + token.replace("\"", "") + "\"*" }

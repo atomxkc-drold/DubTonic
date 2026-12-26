@@ -1,10 +1,15 @@
 package com.dubtonic.app.feature.player
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,7 +60,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.random.Random
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -69,12 +78,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -129,8 +141,9 @@ internal fun AlbumArtCard(
     favorite: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    cornerRadius: Dp = 28.dp,
 ) {
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(cornerRadius)
     val dissolveStart = (1f - fadeFraction).coerceIn(0.1f, 0.9f)
     val context = androidx.compose.ui.platform.LocalContext.current
     // The blurred band cannot resolve more than ~256 px, so never decode the cover twice at
@@ -243,7 +256,7 @@ internal fun TextPill(
         modifier = modifier
             .clip(shape)
             .background(fill.pillOpacity(LocalPillTransparency.current))
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text(
             text = text,
@@ -375,7 +388,7 @@ internal fun FfmpegQuickAction(
     val mark = if (dark) Color.White else FfmpegGreen
     Box(
         Modifier
-            .size(46.dp)
+            .size(50.dp)
             .clip(CircleShape)
             .background(fill.pillOpacity(LocalPillTransparency.current))
             .combinedClickable(
@@ -387,7 +400,7 @@ internal fun FfmpegQuickAction(
         FfmpegMarkIcon(
             tint = mark,
             contentDescription = description,
-            modifier = Modifier.size(23.dp),
+            modifier = Modifier.size(25.dp),
         )
     }
 }
@@ -420,10 +433,9 @@ internal fun QuickAction(
     }
     Box(
         Modifier
-            .size(46.dp)
+            .size(54.dp)
             .clip(CircleShape)
             .background(circleFill.pillOpacity(LocalPillTransparency.current))
-            
             .combinedClickable(
                 enabled = enabled,
                 onLongClick = onLongClick,
@@ -435,7 +447,7 @@ internal fun QuickAction(
             icon,
             contentDescription = description,
             tint = iconInk.copy(alpha = alpha),
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(24.dp),
         )
         if (progress != null) {
             Canvas(Modifier.matchParentSize()) {
@@ -452,6 +464,101 @@ internal fun QuickAction(
                 )
             }
         }
+    }
+}
+
+/**
+ * The 3D thumbs-up mark used by the favourite control when that icon style is selected.
+ * Flipping the favourite state plays a short spring pop and wobble; the un-favourited state
+ * is dimmed and desaturated so the active one stands out.
+ */
+@Composable
+internal fun ThumbUpMark(
+    favorite: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    size: Dp = 30.dp,
+    contentDescription: String? = null,
+) {
+    val scale = remember { Animatable(1f) }
+    val tilt = remember { Animatable(0f) }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(favorite, enabled) {
+        if (!settled) {
+            settled = true
+            return@LaunchedEffect
+        }
+        if (!enabled) return@LaunchedEffect
+        scale.snapTo(if (favorite) 0.78f else 0.9f)
+        tilt.snapTo(if (favorite) -12f else 8f)
+        launch {
+            scale.animateTo(
+                1f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+            )
+        }
+        launch {
+            tilt.animateTo(
+                0f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+            )
+        }
+    }
+    val alpha = when {
+        !enabled -> 0.3f
+        favorite -> 1f
+        else -> 0.62f
+    }
+    Image(
+        painter = painterResource(R.drawable.thumb_up_3d),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+        colorFilter = if (favorite || !enabled) {
+            null
+        } else {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+        },
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = tilt.value
+                this.alpha = alpha
+            },
+    )
+}
+
+/** Quick-action circle variant of [ThumbUpMark], matching [QuickAction]. */
+@Composable
+internal fun ThumbUpQuickAction(
+    favorite: Boolean,
+    enabled: Boolean,
+    accent: Color,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val lightCircle = !LocalChrome.current.dark
+    val circleFill = when {
+        !enabled -> if (lightCircle) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.04f)
+        favorite -> accent.copy(alpha = 0.24f)
+        lightCircle -> Color.White.copy(alpha = 0.78f)
+        else -> Color.White.copy(alpha = 0.07f)
+    }
+    Box(
+        Modifier
+            .size(54.dp)
+            .clip(CircleShape)
+            .background(circleFill.pillOpacity(LocalPillTransparency.current))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        ThumbUpMark(
+            favorite = favorite,
+            enabled = enabled,
+            size = 30.dp,
+            contentDescription = contentDescription,
+        )
     }
 }
 
@@ -676,19 +783,23 @@ internal fun spectrumTint(palette: AlbumColors, band: Int, count: Int): Color {
 /** Small ringed glyph that sits beside the title and opens the technical read-out. */
 @Composable
 internal fun TechInfoButton(enabled: Boolean, onClick: () -> Unit) {
+    val painter = painterResource(
+        if (LocalChrome.current.dark) R.drawable.info_badge_dark else R.drawable.info_badge_light,
+    )
     Box(
         modifier = Modifier
             .size(22.dp)
             .clip(CircleShape)
-            
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = Icons.Filled.Info,
+        Image(
+            painter = painter,
             contentDescription = "Technical details",
-            tint = Color.White.copy(alpha = if (enabled) 0.75f else 0.25f),
-            modifier = Modifier.size(15.dp),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer { alpha = if (enabled) 1f else 0.3f },
         )
     }
 }
@@ -696,6 +807,23 @@ internal fun TechInfoButton(enabled: Boolean, onClick: () -> Unit) {
 /** Share glyph on Now Playing, only while a YouTube Music track is the source. */
 @Composable
 internal fun YoutubeShareButton(enabled: Boolean, onClick: () -> Unit) {
+    val badges = remember {
+        listOf(
+            R.drawable.share_badge_green,
+            R.drawable.share_badge_red,
+            R.drawable.share_badge_blue,
+        )
+    }
+    var index by remember { mutableIntStateOf(Random.nextInt(badges.size)) }
+    LaunchedEffect(enabled) {
+        if (!enabled) return@LaunchedEffect
+        while (isActive) {
+            delay(5_500L)
+            var next = Random.nextInt(badges.size)
+            if (next == index) next = (index + 1 + Random.nextInt(badges.size - 1)) % badges.size
+            index = next
+        }
+    }
     Box(
         modifier = Modifier
             .size(22.dp)
@@ -703,12 +831,16 @@ internal fun YoutubeShareButton(enabled: Boolean, onClick: () -> Unit) {
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = PlayerIcons.Share,
-            contentDescription = "Share on YouTube Music",
-            tint = Color.White.copy(alpha = if (enabled) 0.75f else 0.25f),
-            modifier = Modifier.size(15.dp),
-        )
+        Crossfade(targetState = index, animationSpec = tween(450), label = "shareBadge") { shown ->
+            Image(
+                painter = painterResource(badges[shown]),
+                contentDescription = "Share on YouTube Music",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer { alpha = if (enabled) 1f else 0.3f },
+            )
+        }
     }
 }
 
@@ -738,6 +870,8 @@ internal fun NowPlayingMenu(
     onEditLayout: () -> Unit,
     canEditMetadata: Boolean,
     onEditMetadata: () -> Unit,
+    transportStyle: String = "ARC",
+    onTransportStyle: () -> Unit = {},
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -767,6 +901,10 @@ internal fun NowPlayingMenu(
                         onDismiss()
                         onLyrics()
                     },
+                )
+                MenuRow(
+                    label = "Transport · " + if (transportStyle == "ARC") "Arc ring" else "Classic row",
+                    onClick = onTransportStyle,
                 )
                 MenuRow(
                     label = "Edit layout",

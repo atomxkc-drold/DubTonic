@@ -18,6 +18,10 @@ data class AppSettings(
     val network: NetworkSettings = NetworkSettings(),
     val artwork: ArtworkSettings = ArtworkSettings(),
     val youtube: YoutubeSettings = YoutubeSettings(),
+    /** System status/navigation bar visibility choices. */
+    val systemBars: SystemBarsSettings = SystemBarsSettings(),
+    /** First-run glass hints: enabled toggle and screens already toured. */
+    val hints: HintSettings = HintSettings(),
     val streamLinks: StreamLinkSettings = StreamLinkSettings(),
     /** FFmpeg conversion applied to new offline downloads. */
     val downloads: DownloadAudioSettings = DownloadAudioSettings(),
@@ -70,6 +74,38 @@ data class YoutubeSettings(
     val enabled: Boolean = true,
     /** Packages offered on the YT Music download button, newest choice order kept. */
     val downloadApps: List<String> = emptyList(),
+    /** YT Music library playlist browseIds pinned to the top, in pin order (max 5). */
+    val pinnedPlaylists: List<String> = emptyList(),
+    /** Hand YouTube Music playback to the installed PatchLab/Morphe patched app. */
+    val usePatchedEngine: Boolean = false,
+)
+
+@Serializable
+enum class BarVisibility(val label: String) {
+    ALWAYS("Always"),
+    HIDDEN("Hidden"),
+    NOW_PLAYING_ONLY("Now Playing only"),
+    HIDDEN_ON_NOW_PLAYING("Hide on Now Playing");
+
+    fun visibleOn(nowPlaying: Boolean): Boolean = when (this) {
+        ALWAYS -> true
+        HIDDEN -> false
+        NOW_PLAYING_ONLY -> nowPlaying
+        HIDDEN_ON_NOW_PLAYING -> !nowPlaying
+    }
+}
+
+@Serializable
+data class SystemBarsSettings(
+    val statusBar: BarVisibility = BarVisibility.ALWAYS,
+    val navigationBar: BarVisibility = BarVisibility.ALWAYS,
+)
+
+@Serializable
+data class HintSettings(
+    val enabled: Boolean = true,
+    /** Screen keys whose hint bubbles have already been shown once. */
+    val visitedScreens: List<String> = emptyList(),
 )
 
 /** Streaming-service icons on artist pages, and which services they include. */
@@ -78,6 +114,8 @@ data class StreamLinkSettings(
     val enabled: Boolean = true,
     val platforms: Set<com.dubtonic.app.domain.stream.StreamPlatform> =
         com.dubtonic.app.domain.stream.StreamPlatform.entries.toSet(),
+    /** User-picked app shortcuts and custom services shown beside the built-in links. */
+    val customLinks: List<com.dubtonic.app.domain.stream.CustomStreamLink> = emptyList(),
 )
 
 @Serializable
@@ -327,6 +365,12 @@ data class UiSettings(
     val collapsedSettingsSections: List<String> = emptyList(),
     /** Margins around the Now Playing artwork: 0 small, 1 medium, 2 large. */
     val nowPlayingArtSize: Int = 1,
+    /** Scales the whole app UI (pills, icons and text): 0.80–1.20. */
+    val uiScale: Float = 1f,
+    /** App-private file path of the user-picked background image, or null for the wash. */
+    val customBackgroundPath: String? = null,
+    /** Tint overlay strength over the custom background: 0 clear, 0.85 heavily tinted. */
+    val customBackgroundTint: Float = 0.22f,
     /** Last library filter chip the user picked: ALL, FAVORITES, DOWNLOADED or LOCAL. */
     val libraryFilter: String = "ALL",
     /** Drives the live spectrum. Off skips the per-buffer analysis in the audio chain. */
@@ -431,6 +475,8 @@ data class LibrarySettings(
      * Picking one folder is how a server that scans the same album twice is de-duplicated.
      */
     val musicFolderIds: List<String> = emptyList(),
+    /** Song keys hidden from Library, Home, search and playlists. Long-press a row to hide. */
+    val hiddenTrackKeys: Set<String> = emptySet(),
 )
 
 /** Eviction is LRU by last-modified time; see AudioCacheEvictor. */
@@ -626,8 +672,10 @@ data class NowPlayingLayout(
     val actions: List<String> = DefaultActions,
     /** Order inside the transport row. */
     val transport: List<String> = DefaultTransport,
-    /** WAVEFORM, LINE or BARS. */
+    /** WAVEFORM, LINE, BARS, DOTS, STEPS or WAVY. */
     val seekStyle: String = "WAVEFORM",
+    /** ARC (Poweramp-style ring play button with progress) or CLASSIC row. */
+    val transportStyle: String = "ARC",
     /** HEART or THUMBS_UP. */
     val favoriteStyle: String = "HEART",
     /** One of [LyricsIconStyles]. */
@@ -643,7 +691,14 @@ data class NowPlayingLayout(
 ) {
     fun normalized(): NowPlayingLayout {
         val known = ControlCatalog.toSet()
-        val cleanActions = actions.distinct().filter { it in known }
+        // The old default quick action "ffmpeg" (which actually opened Lyrics) gives way
+        // to the tag editor so existing installs see the edit icon without a reset.
+        val upgraded = if ("edit" !in actions && "ffmpeg" in actions) {
+            actions.map { if (it == "ffmpeg") "edit" else it }
+        } else {
+            actions
+        }
+        val cleanActions = upgraded.distinct().filter { it in known }
         // The 3-dot menu lives on the More circle; keep it available even after a custom
         // action selection so the user can always come back to this editor.
         val withMore = if ("more" in cleanActions) {
@@ -661,6 +716,8 @@ data class NowPlayingLayout(
             actions = withMore,
             transport = cleanTransport,
             seekStyle = seekStyle.takeIf { it in SeekStyles } ?: SeekStyles.first(),
+            transportStyle = transportStyle.takeIf { it in TransportStyles }
+                ?: TransportStyles.first(),
             favoriteStyle = favoriteStyle.takeIf { it in FavoriteStyles } ?: FavoriteStyles.first(),
             lyricsIconStyle = lyricsIconStyle.takeIf { it in LyricsIconStyles }
                 ?: "LINES_NOTE",
@@ -692,7 +749,7 @@ data class NowPlayingLayout(
         val DefaultTitle: List<String> = listOf("title", "lyrics")
         val DefaultBadges: List<String> = listOf("quality", "ring", "ping", "info", "share")
         val DefaultActions: List<String> = listOf(
-            "ffmpeg",
+            "edit",
             "download",
             "playlist",
             "device",
@@ -707,7 +764,8 @@ data class NowPlayingLayout(
         val ControlCatalog: List<String> =
             (DefaultActions + ActionExtras + DefaultTransport).distinct()
 
-        val SeekStyles: List<String> = listOf("WAVEFORM", "LINE", "BARS")
+        val SeekStyles: List<String> = listOf("WAVEFORM", "LINE", "BARS", "DOTS", "STEPS", "WAVY")
+        val TransportStyles: List<String> = listOf("ARC", "CLASSIC")
         val FavoriteStyles: List<String> = listOf("HEART", "THUMBS_UP")
 
         /** The six lyrics glyph treatments offered in the Looks card. */

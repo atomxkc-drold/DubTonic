@@ -22,8 +22,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,7 +54,12 @@ class YoutubeMusicRepository @Inject constructor(
 ) {
     val connected: StateFlow<Boolean> = cookies.connected
     val accountName: StateFlow<String?> = cookies.accountName
+    val accountAvatar: StateFlow<String?> = cookies.accountAvatar
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val pinnedPlaylists: StateFlow<List<String>> = settings.settings
+        .map { it.youtube.pinnedPlaylists }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, settings.settings.value.youtube.pinnedPlaylists)
     /** One MusicBrainz lookup a second, as their API policy asks, and a per-album cache. */
     private val coverGate = Mutex()
     private var lastCoverLookupAt = 0L
@@ -60,17 +69,54 @@ class YoutubeMusicRepository @Inject constructor(
         cookies.importDropFileIfPresent()
     }
 
-    suspend fun search(query: String, limit: Int = 40): List<YoutubeTrack> {
+    suspend fun search(query: String, limit: Int = 40, force: Boolean = false): List<YoutubeTrack> {
         if (query.isBlank()) return emptyList()
-        return innerTube.searchSongs(query.trim(), limit)
+        return innerTube.searchSongs(query.trim(), limit, force)
     }
 
-    suspend fun library(): List<YoutubePlaylist> {
+    suspend fun home(force: Boolean = false) = innerTube.home(force)
+
+    suspend fun explore(force: Boolean = false) = innerTube.explore(force)
+
+    suspend fun moodPlaylists(
+        mood: com.dubtonic.app.data.remote.youtube.YoutubeMood,
+        force: Boolean = false,
+    ) = innerTube.moodPlaylists(mood, force)
+
+    suspend fun library(force: Boolean = false): List<YoutubePlaylist> {
         if (!cookies.hasSession()) return emptyList()
-        return innerTube.library()
+        // Empty YT Music playlists (0 songs) should stay out of the library entirely.
+        return innerTube.library(force).filter { it.itemCount != 0 }
     }
 
-    suspend fun playlist(browseId: String): List<YoutubeTrack> = innerTube.playlistTracks(browseId)
+    suspend fun playlist(browseId: String, force: Boolean = false): List<YoutubeTrack> =
+        innerTube.playlistTracks(browseId, force = force)
+
+    /** Pins or unpins a YT Music library playlist. Returns false if 5 are already pinned. */
+    fun togglePinnedPlaylist(browseId: String): Boolean {
+        val current = pinnedPlaylists.value
+        if (browseId !in current && current.size >= MAX_PINNED_PLAYLISTS) return false
+        scope.launch {
+            settings.update { all ->
+                val pins = all.youtube.pinnedPlaylists
+                val next = when {
+                    browseId in pins -> pins - browseId
+                    pins.size >= MAX_PINNED_PLAYLISTS -> pins
+                    else -> pins + browseId
+                }
+                all.copy(youtube = all.youtube.copy(pinnedPlaylists = next))
+            }
+        }
+        return true
+    }
+
+    companion object {
+        const val MAX_PINNED_PLAYLISTS = 5
+
+        private val PARENTHETICAL = Regex("\\s*\\([^)]*\\)")
+        private val NON_ALPHANUMERIC = Regex("[^a-z0-9 ]")
+        private val WHITESPACE_RUN = Regex("\\s+")
+    }
 
     /**
      * Imports a cookie export. A paste copied from two browser profiles contains two sets;
@@ -79,8 +125,9 @@ class YoutubeMusicRepository @Inject constructor(
     suspend fun importCookies(raw: String): Boolean {
         val candidates = cookies.cookieCandidates(raw)
         for (candidate in candidates) {
-            val name = runCatching { innerTube.validate(candidate) }.getOrNull() ?: continue
-            cookies.save(candidate, name)
+            val account = runCatching { innerTube.validate(candidate) }.getOrNull() ?: continue
+            cookies.save(candidate, account.name, account.avatarUrl)
+            innerTube.clearCache()
             return true
         }
         return false
@@ -88,11 +135,16 @@ class YoutubeMusicRepository @Inject constructor(
 
     suspend fun refreshAccountName() {
         if (!cookies.hasSession()) return
-        val name = runCatching { innerTube.accountName() }.getOrNull()
-        if (!name.isNullOrBlank()) cookies.saveAccountName(name)
+        val profile = runCatching { innerTube.accountProfile() }.getOrNull() ?: return
+        if (!profile.name.isNullOrBlank() || !profile.avatarUrl.isNullOrBlank()) {
+            cookies.saveAccountProfile(profile.name, profile.avatarUrl)
+        }
     }
 
-    fun clearCookies() = cookies.clear()
+    fun clearCookies() {
+        cookies.clear()
+        innerTube.clearCache()
+    }
 
     /** Writes the catalogue rows to Room and returns the unified [Track]s, in order. */
     suspend fun rememberAll(items: List<YoutubeTrack>): List<Track> = withContext(Dispatchers.IO) {
@@ -121,6 +173,31 @@ class YoutubeMusicRepository @Inject constructor(
     /** Favourite ids among remembered YouTube rows, so lists can draw a filled heart. */
     fun observeFavoriteIds(): kotlinx.coroutines.flow.Flow<Set<String>> =
         trackDao.observeYoutubeFavoriteIds().map { it.toSet() }
+            .flowOn(Dispatchers.Default)
+
+    /** Recently played YouTube songs, for the "Jump back in" shelf on the YT Music home. */
+    fun observeRecentlyPlayedTracks(limit: Int = 12): kotlinx.coroutines.flow.Flow<List<YoutubeTrack>> =
+        trackDao.observeYoutubeRecentlyPlayed(limit)
+            .map { rows -> rows.mapNotNull { it.toYoutubeTrack() } }
+            .flowOn(Dispatchers.Default)
+
+    /** Liked YouTube songs, for the Liked Songs shelf on the YT Music home. */
+    fun observeFavoriteTracks(limit: Int = 12): kotlinx.coroutines.flow.Flow<List<YoutubeTrack>> =
+        trackDao.observeYoutubeFavorites(limit)
+            .map { rows -> rows.mapNotNull { it.toYoutubeTrack() } }
+            .flowOn(Dispatchers.Default)
+
+    private fun TrackEntity.toYoutubeTrack(): YoutubeTrack? {
+        val videoId = AudioSourceType.youtubeVideoId(id) ?: return null
+        return YoutubeTrack(
+            videoId = videoId,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            thumbnailUrl = coverArtId,
+        )
+    }
 
     suspend fun setFavorite(mediaId: String, favorite: Boolean) {
         trackDao.setFavorite(mediaId, favorite)
@@ -152,20 +229,31 @@ class YoutubeMusicRepository @Inject constructor(
 
     private suspend fun findCover(artist: String, album: String, title: String): String? {
         val artistName = artist.trim()
-        val releaseName = album.trim().takeUnless {
+        val titleName = title.trim()
+        val albumName = album.trim().takeUnless {
             it.isBlank() || it.equals("YouTube Music", ignoreCase = true)
-        } ?: title.trim()
-        if (artistName.isBlank() || releaseName.isBlank()) return null
-        val key = artistName.lowercase() + "|" + releaseName.lowercase()
+        }
+        if (artistName.isBlank() || (albumName == null && titleName.isBlank())) return null
+        val key = artistName.lowercase() + "|" + (albumName ?: titleName).lowercase()
         if (coverCache.containsKey(key)) return coverCache[key]
         return coverGate.withLock {
             if (coverCache.containsKey(key)) return@withLock coverCache[key]
             val wait = 1_100L - (System.currentTimeMillis() - lastCoverLookupAt)
             if (wait > 0) delay(wait)
-            val fromMusicBrainz = runCatching { musicBrainzCover(artistName, releaseName) }
-                .getOrNull()
-            val found = fromMusicBrainz ?: runCatching { itunesCover(artistName, releaseName) }
-                .getOrNull()
+            // A real album name resolves cleanly by release group / album search. Singles and
+            // YouTube rows that only carry a track title go through iTunes song search instead,
+            // because an album query for a song title almost never returns a matching release.
+            val fromMusicBrainz = runCatching {
+                if (albumName != null) musicBrainzCover(artistName, albumName) else null
+            }.getOrNull()
+            val fromItunes = runCatching {
+                if (albumName != null) {
+                    itunesCover(artistName, albumName) ?: itunesSongCover(artistName, titleName)
+                } else {
+                    itunesSongCover(artistName, titleName)
+                }
+            }.getOrNull()
+            val found = fromMusicBrainz ?: fromItunes
             lastCoverLookupAt = System.currentTimeMillis()
             coverCache[key] = found
             found
@@ -194,10 +282,25 @@ class YoutubeMusicRepository @Inject constructor(
                 similar(result.collectionName, release) &&
                     (result.artistName.isNullOrBlank() || similar(result.artistName, artist))
             } ?: return null
-        return album.artworkUrl100
-            ?.replace("100x100bb", "600x600bb")
-            ?.replace("100x100", "600x600")
+        return upscaleItunesArtwork(album.artworkUrl100)
     }
+
+    /** iTunes song search: returns the release artwork of the matching track. */
+    private suspend fun itunesSongCover(artist: String, title: String): String? {
+        if (title.isBlank()) return null
+        val song = runCatching {
+            itunes.searchSongs("$artist $title").results
+        }.getOrDefault(emptyList())
+            .firstOrNull { result ->
+                similar(result.trackName, title) &&
+                    (result.artistName.isNullOrBlank() || similar(result.artistName, artist))
+            } ?: return null
+        return upscaleItunesArtwork(song.artworkUrl100)
+    }
+
+    private fun upscaleItunesArtwork(url: String?): String? =
+        url?.replace("100x100bb", "600x600bb")
+            ?.replace("100x100", "600x600")
 
     private fun similar(a: String?, b: String): Boolean {
         val left = normalize(a)
@@ -209,9 +312,9 @@ class YoutubeMusicRepository @Inject constructor(
     private fun normalize(value: String?): String =
         value.orEmpty()
             .lowercase()
-            .replace(Regex("\\s*\\([^)]*\\)"), "")
-            .replace(Regex("[^a-z0-9 ]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(PARENTHETICAL, "")
+            .replace(NON_ALPHANUMERIC, " ")
+            .replace(WHITESPACE_RUN, " ")
             .trim()
 
     private fun escapeMb(value: String): String =

@@ -1,5 +1,7 @@
 package com.dubtonic.app.feature.search
 
+import androidx.activity.compose.BackHandler
+
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +64,7 @@ import coil3.compose.AsyncImage
 import com.dubtonic.app.R
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.remote.youtube.YoutubeTrack
+import com.dubtonic.app.feature.hints.hintAnchor
 import com.dubtonic.app.feature.player.PlayerViewModel
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.ChromeChip
@@ -84,6 +87,7 @@ fun SearchScreen(
     viewModel: SearchViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val chrome = LocalChrome.current
@@ -128,7 +132,9 @@ fun SearchScreen(
                 },
                 onClear = viewModel::clearQuery,
                 focusRequester = focusRequester,
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .hintAnchor("search.input"),
             )
 
             if (state.query.isBlank()) {

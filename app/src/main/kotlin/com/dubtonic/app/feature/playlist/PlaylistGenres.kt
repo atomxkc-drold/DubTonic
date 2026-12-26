@@ -8,7 +8,7 @@ import com.dubtonic.app.core.model.Track
  */
 fun distinctGenres(tracks: List<Track>): List<String> =
     tracks.asSequence()
-        .mapNotNull { track -> track.genre?.trim()?.takeIf { it.isNotBlank() } }
+        .mapNotNull { track -> track.primaryGenre }
         .distinctBy { it.lowercase() }
         .sortedWith(String.CASE_INSENSITIVE_ORDER)
         .toList()

@@ -36,9 +36,11 @@ class SubsonicCredentialsStore @Inject constructor(
     fun require(): SubsonicSession = state.value ?: throw SubsonicNotConfiguredException()
 
     fun save(baseUrl: String, username: String, password: String): SubsonicSession {
+        val normalized = SubsonicBaseUrls.normalize(baseUrl)
+        require(SubsonicBaseUrls.isValid(normalized)) { "Enter a valid server URL" }
         val salt = SubsonicAuth.newSalt()
         val session = SubsonicSession(
-            baseUrl = SubsonicBaseUrls.normalize(baseUrl),
+            baseUrl = normalized,
             username = username.trim(),
             salt = salt,
             token = SubsonicAuth.deriveToken(password, salt),

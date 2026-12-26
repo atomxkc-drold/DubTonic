@@ -17,6 +17,7 @@ import com.dubtonic.app.ui.chrome.LocalPillTransparency
 import com.dubtonic.app.ui.chrome.LocalShadowScale
 import com.dubtonic.app.ui.chrome.matteShadow
 import com.dubtonic.app.ui.chrome.pillOpacity
+import com.dubtonic.app.ui.motion.LocalScrollActivity
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -614,8 +615,10 @@ private fun ShelfPageHeader(
     // The pill takes the colour of the cover sitting to its right, so the header and the
     // play-all disc always read as one album.
     var leadTint by remember(lead?.id ?: "") { mutableStateOf<Color?>(null) }
+    val scrollActivity = LocalScrollActivity.current
     LaunchedEffect(lead?.id, lead?.art, lead?.artUris, lead?.customCoverPath) {
         val uri = lead?.art ?: lead?.artUris?.firstOrNull()
+        if (uri != null) scrollActivity.awaitIdle()
         leadTint = if (uri != null) runCatching { tintFor(uri) }.getOrNull() else null
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

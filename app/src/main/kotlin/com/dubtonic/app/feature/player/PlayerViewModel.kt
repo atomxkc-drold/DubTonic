@@ -98,6 +98,7 @@ class PlayerViewModel @Inject constructor(
     private val youtubeMusic: YoutubeMusicRepository,
     private val lyricsRepository: LyricsRepository,
     private val ffmpeg: FfmpegEngine,
+    private val youtubeStreamResolver: com.dubtonic.app.data.remote.youtube.YoutubeStreamResolver,
 ) : ViewModel() {
 
     val session: StateFlow<SubsonicSession?> = credentials.session
@@ -319,6 +320,23 @@ class PlayerViewModel @Inject constructor(
                 if (AudioSourceType.isYoutubeId(id)) youtubeMusic.enrichCoverFor(id)
             }
         }
+        // Warm the next queued YouTube Music URL while the current song is playing, so a
+        // skip or auto-advance opens the stream from memory instead of waiting on a new
+        // InnerTube player round-trip.
+        viewModelScope.launch {
+            var prefetchedKey: String? = null
+            connection.state.collect { state ->
+                if (!AudioSourceType.isYoutubeId(state.trackId)) return@collect
+                val next = state.queue.getOrNull(state.currentIndex + 1) ?: return@collect
+                val videoId = AudioSourceType.youtubeVideoId(next.mediaId) ?: return@collect
+                val key = next.mediaId + "@" + state.currentIndex
+                if (key == prefetchedKey) return@collect
+                prefetchedKey = key
+                launch(Dispatchers.IO) {
+                    runCatching { youtubeStreamResolver.prefetch(videoId) }
+                }
+            }
+        }
         // Scrobble each genuinely new track once, at the moment it starts.
         viewModelScope.launch {
             var lastTrackId: String? = null
@@ -530,8 +548,51 @@ class PlayerViewModel @Inject constructor(
         settings.copy(ui = settings.ui.copy(nowPlayingArtSize = size.coerceIn(0, 2)))
     }
 
+    fun setTransportStyle(style: String) = update { settings ->
+        val normalized = style.takeIf { it in NowPlayingLayout.TransportStyles } ?: "ARC"
+        settings.copy(
+            nowPlayingLayout = settings.nowPlayingLayout.copy(transportStyle = normalized),
+        )
+    }
+
     fun setVisualizerEnabled(enabled: Boolean) = update { settings ->
         settings.copy(ui = settings.ui.copy(visualizerEnabled = enabled))
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) = update { settings ->
+        settings.copy(
+            playback = settings.playback.copy(
+                equalizer = settings.playback.equalizer.copy(enabled = enabled),
+            ),
+        )
+    }
+
+    fun setEqualizerPreamp(value: Float) = update { settings ->
+        settings.copy(
+            playback = settings.playback.copy(
+                equalizer = settings.playback.equalizer.copy(preampDb = value),
+            ),
+        )
+    }
+
+    fun setEqualizerBands(
+        bands: List<com.dubtonic.app.domain.settings.EqualizerBand>,
+    ) = update { settings ->
+        settings.copy(
+            playback = settings.playback.copy(
+                equalizer = settings.playback.equalizer.copy(bands = bands.take(16)),
+            ),
+        )
+    }
+
+    fun resetEqualizerBands() = update { settings ->
+        settings.copy(
+            playback = settings.playback.copy(
+                equalizer = settings.playback.equalizer.copy(
+                    bands = com.dubtonic.app.domain.settings.DefaultEqualizerBands,
+                ),
+            ),
+        )
     }
 
     /** True when this build carries an arm64 FFmpeg payload. */

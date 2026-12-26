@@ -107,6 +107,29 @@ object SettingsEngine {
                 .filter { it.isNotBlank() }
                 .distinct()
                 .take(12),
+            pinnedPlaylists = settings.youtube.pinnedPlaylists
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(5),
+        ),
+        hints = settings.hints.copy(
+            visitedScreens = settings.hints.visitedScreens
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(64),
+        ),
+        streamLinks = settings.streamLinks.copy(
+            customLinks = settings.streamLinks.customLinks
+                .filter { it.id.isNotBlank() && it.label.isNotBlank() && it.target.isNotBlank() }
+                .distinctBy { it.id }
+                .take(30)
+                .map { link ->
+                    link.copy(
+                        label = link.label.trim().take(48),
+                        target = link.target.trim().take(2_048),
+                        iconPath = link.iconPath?.trim()?.take(512)?.takeIf { it.isNotBlank() },
+                    )
+                },
         ),
     )
 
@@ -159,6 +182,12 @@ object SettingsEngine {
         pillTransparency = pillTransparency.finite(0.35f).coerceIn(0f, 0.9f),
         pillBlurDp = pillBlurDp.coerceIn(0, 40),
         animationScale = animationScale.finite(1f).coerceIn(0.25f, 2f),
+        uiScale = uiScale.finite(1f).coerceIn(0.80f, 1.20f),
+        customBackgroundPath = customBackgroundPath
+            ?.trim()
+            ?.take(512)
+            ?.takeIf { it.isNotBlank() },
+        customBackgroundTint = customBackgroundTint.finite(0.22f).coerceIn(0f, 0.85f),
         motionBlurIntensity = motionBlurIntensity.coerceIn(0, 100),
         tintIntensity = tintIntensity.finite(1f).coerceIn(0f, 1f),
         backdropBlurRadiusDp = backdropBlurRadiusDp.coerceIn(0, 100),
@@ -241,6 +270,11 @@ object SettingsEngine {
             .filter { it.isNotEmpty() }
             .distinct()
             .take(32),
+        hiddenTrackKeys = hiddenTrackKeys
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(10_000)
+            .toSet(),
     )
 
     private fun CacheSettings.normalized(): CacheSettings = copy(

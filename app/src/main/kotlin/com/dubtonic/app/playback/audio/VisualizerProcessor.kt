@@ -41,6 +41,7 @@ class VisualizerProcessor(
     private var encoding = C.ENCODING_PCM_16BIT
     private var channelCount = 2
     private var lastPublishMs = 0L
+    private var tapClearPending = false
 
     private var ringSize = 0
     private var ring = FloatArray(0)
@@ -83,28 +84,31 @@ class VisualizerProcessor(
         lastPublishMs = 0L
         ringIndex = 0
         ringCount = 0
+        tapClearPending = false
         tap.clear()
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size <= 0) return
-        // Measure from a copy: put() advances the source buffer.
-        measure(inputBuffer.duplicate())
+        if (enabled) {
+            // measure() duplicates the buffer once inside readSamples; passing a duplicate
+            // here too allocated twice per audio buffer.
+            tapClearPending = true
+            measure(inputBuffer)
+        } else if (tapClearPending) {
+            // One clear when the visualiser is switched off, not a scan on every buffer.
+            ringIndex = 0
+            ringCount = 0
+            tap.clear()
+            tapClearPending = false
+        }
         val output = replaceOutputBuffer(size)
         output.put(inputBuffer)
         output.flip()
     }
 
     private fun measure(buffer: ByteBuffer) {
-        if (!enabled) {
-            if (ringCount > 0) {
-                ringIndex = 0
-                ringCount = 0
-            }
-            tap.clear()
-            return
-        }
         // Keep the rolling window fed on every buffer; only the FFT is rate limited.
         readSamples(buffer)
 

@@ -15,8 +15,6 @@ val localSecrets = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 val youtubeApiKey: String = localSecrets.getProperty("YOUTUBE_API_KEY").orEmpty()
-val mbClientId: String = localSecrets.getProperty("MB_CLIENT_ID").orEmpty()
-val mbClientSecret: String = localSecrets.getProperty("MB_CLIENT_SECRET").orEmpty()
 val listenBrainzToken: String = localSecrets.getProperty("LISTENBRAINZ_TOKEN").orEmpty()
 val lastFmApiKey: String = localSecrets.getProperty("LASTFM_API_KEY").orEmpty()
 
@@ -28,12 +26,10 @@ android {
         applicationId = "com.atom.DubTonic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.6.0"
+        versionCode = 4
+        versionName = "1.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "YOUTUBE_API_KEY", "\"$youtubeApiKey\"")
-        buildConfigField("String", "MB_CLIENT_ID", "\"$mbClientId\"")
-        buildConfigField("String", "MB_CLIENT_SECRET", "\"$mbClientSecret\"")
         buildConfigField("String", "LISTENBRAINZ_TOKEN", "\"$listenBrainzToken\"")
         buildConfigField("String", "LASTFM_API_KEY", "\"$lastFmApiKey\"")
     }
@@ -145,6 +141,8 @@ dependencies {
     implementation(libs.palette)
     implementation(libs.haze)
     implementation(libs.haze.blur)
+    implementation(libs.youtube.player.core)
+    implementation(libs.jaudiotagger)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

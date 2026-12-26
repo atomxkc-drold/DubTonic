@@ -160,7 +160,7 @@ class LocalLibraryRepository @Inject constructor(
         runCatching {
             context.contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
         }
         val value = uri.toString()
@@ -177,7 +177,7 @@ class LocalLibraryRepository @Inject constructor(
         runCatching {
             context.contentResolver.releasePersistableUriPermission(
                 Uri.parse(uri),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
         }
         rescan()
@@ -257,16 +257,22 @@ class LocalLibraryRepository @Inject constructor(
         // Persist standalone local files in the shared tracks table so they participate
         // in playlists, play history and search exactly like server/downloaded songs.
         val snapshot = canonicalLibrary.index.value
+        // Batch the Room writes: upserting one row per file caused thousands of separate
+        // transactions and re-emitted the whole tracks table after every single file.
+        val toUpsert = mutableListOf<com.dubtonic.app.data.local.entity.TrackEntity>()
+        val toDelete = mutableListOf<String>()
         indexed.forEach { track ->
             val unified = track.canonicalId?.let { snapshot.tracks[it] }
             val linkedToServer = unified?.sources?.contains(com.dubtonic.app.core.model.AudioSourceType.SUBSONIC) == true
-            runCatching {
-                if (linkedToServer) {
-                    trackDao.deleteById(track.uri)
-                } else {
-                    trackDao.upsertAll(listOf(track.toTrack().toEntity()))
-                }
+            if (linkedToServer) {
+                toDelete += track.uri
+            } else {
+                toUpsert += track.toTrack().toEntity()
             }
+        }
+        runCatching {
+            if (toUpsert.isNotEmpty()) trackDao.upsertAll(toUpsert)
+            if (toDelete.isNotEmpty()) trackDao.deleteByIds(toDelete)
         }
         _state.update {
             it.copy(
@@ -324,7 +330,9 @@ class LocalLibraryRepository @Inject constructor(
                         val track = readTrack(uri, name, extension, size)
                         out.add(track)
                         folderOf[track.uri] = parentId
-                        _state.update { it.copy(found = out.size) }
+                        // Throttle the scan counter: per-file emissions cascaded a full
+                        // library remap through Home and Library on every file.
+                        if (out.size % 16 == 0) _state.update { it.copy(found = out.size) }
                     }
                 }
             }
@@ -365,7 +373,7 @@ class LocalLibraryRepository @Inject constructor(
                 val track = readTrack(uri, name, extension, child.length())
                 out.add(track)
                 folderOf[track.uri] = folderKey
-                _state.update { it.copy(found = out.size) }
+                if (out.size % 16 == 0) _state.update { it.copy(found = out.size) }
             }
         }
     }
@@ -432,14 +440,35 @@ class LocalLibraryRepository @Inject constructor(
         )
     }
 
-    /** Embedded art is written once to the cache, so the list can draw it like a cover URL. */
+    /**
+     * Embedded art is copied into app storage so lists can draw it like a cover URL. The file
+     * name includes a content hash: editing a track's cover writes a new file and URL, which
+     * also busts Coil's memory/disk cache for the old picture. Stale copies for the same track
+     * are removed.
+     */
     private fun cacheArtwork(bytes: ByteArray?, uri: Uri): String? {
-        if (bytes == null || bytes.isEmpty()) return null
+        if (bytes == null || bytes.isEmpty()) {
+            removeCachedArtwork(uri)
+            return null
+        }
         return runCatching {
-            val file = File(artworkDir(), "${uri.toString().hashCode()}.img")
-            if (!file.exists() || file.length() == 0L) file.writeBytes(bytes)
+            val dir = artworkDir()
+            val prefix = "${uri.toString().hashCode()}-"
+            val name = prefix + bytes.contentHashCode() + ".img"
+            val file = File(dir, name)
+            if (!file.exists() || file.length() != bytes.size.toLong()) file.writeBytes(bytes)
+            dir.listFiles { entry -> entry.name.startsWith(prefix) && entry.name != name }
+                ?.forEach { old -> runCatching { old.delete() } }
             Uri.fromFile(file).toString()
         }.getOrNull()
+    }
+
+    private fun removeCachedArtwork(uri: Uri) {
+        runCatching {
+            val prefix = "${uri.toString().hashCode()}-"
+            artworkDir().listFiles { entry -> entry.name.startsWith(prefix) }
+                ?.forEach { old -> old.delete() }
+        }
     }
 
     /** App storage, not the cache: Android clears the cache folder and would take the covers with it. */

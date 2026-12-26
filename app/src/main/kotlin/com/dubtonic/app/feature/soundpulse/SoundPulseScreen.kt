@@ -1,5 +1,7 @@
 package com.dubtonic.app.feature.soundpulse
 
+import androidx.activity.compose.BackHandler
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,6 +85,7 @@ fun SoundPulseScreen(
     viewModel: SoundPulseViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
+    BackHandler { onBack() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val chrome = LocalChrome.current
@@ -217,6 +220,23 @@ fun SoundPulseScreen(
                     }
                 }
 
+                if (snapshot.dayParts.any { it.value > 0 }) {
+                    item {
+                        BreakdownPanel(
+                            title = stringResource(R.string.soundpulse_time_of_day),
+                            bars = snapshot.dayParts,
+                        )
+                    }
+                }
+                if (snapshot.weekdays.any { it.value > 0 }) {
+                    item {
+                        BreakdownPanel(
+                            title = stringResource(R.string.soundpulse_weekdays),
+                            bars = snapshot.weekdays,
+                        )
+                    }
+                }
+
                 snapshot.latest?.let { latest ->
                     item {
                         SectionLabel(
@@ -267,7 +287,11 @@ fun SoundPulseScreen(
                     SectionLabel(
                         index = "04",
                         title = stringResource(R.string.soundpulse_dna),
-                        hint = stringResource(R.string.soundpulse_tracks_hint, snapshot.librarySize),
+                        hint = pluralStringResource(
+                            R.plurals.soundpulse_library_tracks,
+                            snapshot.librarySize,
+                            snapshot.librarySize,
+                        ),
                     )
                 }
                 item {
@@ -305,7 +329,13 @@ fun SoundPulseScreen(
                         DnaFactRow(
                             leftLabel = stringResource(R.string.soundpulse_avg_age),
                             leftValue = snapshot.avgTrackAgeYears
-                                ?.let { stringResource(R.string.soundpulse_years, it) }
+                                ?.let {
+                                    pluralStringResource(
+                                        R.plurals.soundpulse_age_years,
+                                        it,
+                                        it,
+                                    )
+                                }
                                 ?: "—",
                             rightLabel = stringResource(R.string.soundpulse_peak_year),
                             rightValue = snapshot.peakYear?.toString() ?: "—",
@@ -516,10 +546,14 @@ private fun PulseHero(snapshot: SoundPulseSnapshot) {
                     ),
                 )
                 Text(
-                    text = stringResource(
-                        R.string.soundpulse_listening_days,
-                        formatDays(snapshot.minutes),
-                    ),
+                    text = if (snapshot.minutes == 0L) {
+                        stringResource(R.string.soundpulse_no_listening)
+                    } else {
+                        stringResource(
+                            R.string.soundpulse_listening_days,
+                            formatDays(snapshot.minutes),
+                        )
+                    },
                     color = chrome.muted,
                     style = MaterialTheme.typography.bodySmall,
                 )

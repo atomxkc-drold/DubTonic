@@ -13,10 +13,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
@@ -41,6 +39,7 @@ fun WaveformScrubber(
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
     bars: Int = 84,
+    height: androidx.compose.ui.unit.Dp = 54.dp,
 ) {
     val peaks = remember(trackId, bars) { envelopeFor(trackId, bars) }
     val actual = if (durationMs > 0L) {
@@ -56,7 +55,7 @@ fun WaveformScrubber(
     Box(
         modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(height)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(widthPx) {
                 detectTapGestures { offset ->
@@ -80,15 +79,18 @@ fun WaveformScrubber(
                 )
             },
     ) {
-        Canvas(Modifier.fillMaxWidth().height(54.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(height)) {
             val count = peaks.size
-            val gap = size.width / (count * 2.6f)
-            val barWidth = (size.width / count) - gap
+            val pitch = size.width / count
+            // Thin spikes: each bar takes a little over a third of its slot, with sharp
+            // tapered tips instead of rounded capsule ends.
+            val barWidth = (pitch * 0.36f).coerceAtLeast(1f)
+            val half = barWidth / 2f
             val centerY = size.height / 2f
-            val maxBar = size.height * 0.86f
+            val maxBar = size.height * 0.92f
 
             peaks.forEachIndexed { index, peak ->
-                val x = index * (barWidth + gap)
+                val centerX = index * pitch + pitch / 2f
                 // A gentle pulse while playing keeps the bars from looking dead.
                 val lift = if (isPlaying) {
                     0.94f + 0.06f * sin((index.toFloat() / count) * 7f)
@@ -97,11 +99,21 @@ fun WaveformScrubber(
                 }
                 val h = (maxBar * peak * lift).coerceAtLeast(2f)
                 val played = (index + 0.5f) / count <= shown
-                drawRoundRect(
+                val top = centerY - h / 2f
+                val bottom = centerY + h / 2f
+                val taper = minOf(h * 0.32f, half * 1.15f)
+                val bar = Path().apply {
+                    moveTo(centerX, top)
+                    lineTo(centerX + half, top + taper)
+                    lineTo(centerX + half, bottom - taper)
+                    lineTo(centerX, bottom)
+                    lineTo(centerX - half, bottom - taper)
+                    lineTo(centerX - half, top + taper)
+                    close()
+                }
+                drawPath(
+                    path = bar,
                     color = if (played) accent else Color.White.copy(alpha = 0.26f),
-                    topLeft = Offset(x, centerY - h / 2f),
-                    size = Size(barWidth.coerceAtLeast(1f), h),
-                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
                 )
             }
         }
