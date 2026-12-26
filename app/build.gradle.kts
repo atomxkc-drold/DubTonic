@@ -26,8 +26,8 @@ android {
         applicationId = "com.atom.DubTonic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.7.0"
+        versionCode = 5
+        versionName = "1.7.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "YOUTUBE_API_KEY", "\"$youtubeApiKey\"")
         buildConfigField("String", "LISTENBRAINZ_TOKEN", "\"$listenBrainzToken\"")
