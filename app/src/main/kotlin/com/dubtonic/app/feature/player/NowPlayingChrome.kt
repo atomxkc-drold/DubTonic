@@ -1,7 +1,6 @@
 package com.dubtonic.app.feature.player
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -60,15 +59,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -807,38 +805,74 @@ internal fun TechInfoButton(enabled: Boolean, onClick: () -> Unit) {
 /** Share glyph on Now Playing, only while a YouTube Music track is the source. */
 @Composable
 internal fun YoutubeShareButton(enabled: Boolean, onClick: () -> Unit) {
-    val badges = remember {
-        listOf(
-            R.drawable.share_badge_green,
-            R.drawable.share_badge_red,
-            R.drawable.share_badge_blue,
-        )
-    }
-    var index by remember { mutableIntStateOf(Random.nextInt(badges.size)) }
-    LaunchedEffect(enabled) {
-        if (!enabled) return@LaunchedEffect
-        while (isActive) {
-            delay(5_500L)
-            var next = Random.nextInt(badges.size)
-            if (next == index) next = (index + 1 + Random.nextInt(badges.size - 1)) % badges.size
-            index = next
-        }
-    }
     Box(
         modifier = Modifier
-            .size(22.dp)
+            .size(24.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.3f },
         contentAlignment = Alignment.Center,
     ) {
-        Crossfade(targetState = index, animationSpec = tween(450), label = "shareBadge") { shown ->
-            Image(
-                painter = painterResource(badges[shown]),
-                contentDescription = "Share on YouTube Music",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer { alpha = if (enabled) 1f else 0.3f },
+        ShareBadgeBlue(
+            modifier = Modifier.size(22.dp),
+            contentDescription = "Share on YouTube Music",
+        )
+    }
+}
+
+/**
+ * The glossy blue share ball. Drawn rather than shipped as a bitmap so it stays crisp at any
+ * density: lit-blue sphere, thin dark rim, a highlight across the top-left, and the three
+ * white nodes with their connecting bars.
+ */
+@Composable
+private fun ShareBadgeBlue(modifier: Modifier = Modifier, contentDescription: String) {
+    Canvas(modifier.semantics { this.contentDescription = contentDescription }) {
+        val r = size.minDimension / 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF7CC0FF), Color(0xFF2472F2), Color(0xFF0B36B8)),
+                center = Offset(c.x - r * 0.30f, c.y - r * 0.38f),
+                radius = r * 1.55f,
+            ),
+            radius = r * 0.97f,
+            center = c,
+        )
+        drawCircle(
+            color = Color(0xFF0A1F52),
+            radius = r * 0.97f,
+            center = c,
+            style = Stroke(width = (r * 0.055f).coerceAtLeast(0.7f)),
+        )
+        drawArc(
+            color = Color.White.copy(alpha = 0.50f),
+            startAngle = 150f,
+            sweepAngle = 78f,
+            useCenter = false,
+            topLeft = Offset(c.x - r * 0.80f, c.y - r * 0.80f),
+            size = androidx.compose.ui.geometry.Size(r * 1.60f, r * 1.60f),
+            style = Stroke(width = r * 0.12f, cap = StrokeCap.Round),
+        )
+
+        val left = Offset(c.x - r * 0.36f, c.y + r * 0.02f)
+        val topRight = Offset(c.x + r * 0.30f, c.y - r * 0.40f)
+        val bottomRight = Offset(c.x + r * 0.30f, c.y + r * 0.44f)
+        val bar = r * 0.19f
+        drawLine(Color.White, left, topRight, strokeWidth = bar, cap = StrokeCap.Round)
+        drawLine(Color.White, left, bottomRight, strokeWidth = bar, cap = StrokeCap.Round)
+
+        val node = r * 0.245f
+        listOf(left, topRight, bottomRight).forEach { n ->
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White, Color(0xFFE4EEFF)),
+                    center = Offset(n.x - node * 0.30f, n.y - node * 0.35f),
+                    radius = node * 1.5f,
+                ),
+                radius = node,
+                center = n,
             )
         }
     }
