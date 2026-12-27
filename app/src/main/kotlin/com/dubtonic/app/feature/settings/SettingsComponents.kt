@@ -1131,6 +1131,36 @@ internal fun SettingsFooter() {
                         textDecoration = TextDecoration.Underline,
                     )
                 }
+                Row(
+                    modifier = Modifier
+                        .padding(top = 5.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            runCatching {
+                                uriHandler.openUri("https://github.com/atomxkc-drold/BakedMetal")
+                            }
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.footer_bakedmetal),
+                        contentDescription = "BakedMetal",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                    )
+                    Text(
+                        text = "BakedMetal",
+                        color = chrome.accent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline,
+                    )
+                }
             }
         }
         Row(
