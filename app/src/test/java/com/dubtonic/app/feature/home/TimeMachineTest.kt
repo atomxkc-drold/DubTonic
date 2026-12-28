@@ -102,6 +102,24 @@ class TimeMachineTest {
     }
 
     @Test
+    fun genreSlicesUseTheFirstListedGenre() {
+        val buckets = eraBuckets(
+            listOf(
+                track("1", genre = "Jazz, Fusion"),
+                track("2", genre = "Jazz; Soul"),
+                track("3", genre = "Jazz"),
+                track("4", genre = null),
+            ),
+            lens = TimeMachineLens.GENRE,
+        )
+
+        assertEquals(listOf("Jazz"), buckets.map { it.label })
+        assertEquals(3, buckets.single().count)
+        assertNull(firstGenre("  ,  ; "))
+        assertEquals("Fusion", firstGenre("Fusion / Jazz"))
+    }
+
+    @Test
     fun qualityComesFromTheFileNotTheServer() {
         assertEquals("Hi-Res", qualityOf(track("1", format = "flac", bits = 24, rate = 96_000)))
         assertEquals("Lossless", qualityOf(track("1", format = "FLAC", bits = 16, rate = 44_100)))

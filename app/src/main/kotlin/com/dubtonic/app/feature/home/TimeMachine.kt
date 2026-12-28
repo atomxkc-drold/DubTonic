@@ -108,12 +108,23 @@ private fun groupKey(
 ): String? = when (lens) {
     TimeMachineLens.SONG_YEAR -> decadeOf(track.year)?.let { "year:$it" }
 
-    TimeMachineLens.GENRE -> track.primaryGenre?.let { "genre:$it" }
+    TimeMachineLens.GENRE -> firstGenre(track.primaryGenre)?.let { "genre:$it" }
 
     TimeMachineLens.USER_PLAYS -> playKey(localPlays[track.id] ?: 0)
 
     TimeMachineLens.QUALITY -> "quality:${qualityOf(track)}"
 }
+
+/**
+ * The first genre in a tag like "Jazz, Fusion" or "Jazz; Fusion". Servers hand back
+ * multi-genre strings, and grouping on the whole string fragments one genre into a slice
+ * per combination — the dial should show "Jazz", not "Jazz, Fusion" beside "Jazz".
+ */
+internal fun firstGenre(raw: String?): String? =
+    raw?.split(',', ';', '/')
+        ?.asSequence()
+        ?.map { it.trim() }
+        ?.firstOrNull { it.isNotBlank() }
 
 /** Lossless, Hi-Res or Lossy, from the file's own container and depth. */
 fun qualityOf(track: Track): String {
