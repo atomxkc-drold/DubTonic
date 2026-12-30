@@ -64,7 +64,18 @@ import coil3.compose.AsyncImage
 import com.dubtonic.app.R
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.remote.youtube.YoutubeTrack
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
 import com.dubtonic.app.feature.hints.hintAnchor
+import com.dubtonic.app.feature.library.CompactListRow
+import com.dubtonic.app.feature.library.DetailedListRow
+import com.dubtonic.app.feature.library.ListCard
+import com.dubtonic.app.feature.library.ListDetailedCard
+import com.dubtonic.app.feature.library.ListGridTile
+import com.dubtonic.app.feature.library.ListPlayBadge
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
 import com.dubtonic.app.feature.player.PlayerViewModel
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.ChromeChip
@@ -148,10 +159,14 @@ fun SearchScreen(
                 )
             }
 
+            val songsLayout = listLayoutFor(AppListCategory.SONGS)
+            val songsGridColumns = listGridColumnsFor(AppListCategory.SONGS)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(
+                    if (songsLayout == AppListLayout.COMPACT_LIST) 4.dp else 8.dp,
+                ),
             ) {
                 if (state.server.isNotEmpty()) {
                     item("server-header") {
@@ -163,12 +178,19 @@ fun SearchScreen(
                             muted = chrome.muted,
                         )
                     }
-                    items(items = state.server, key = { "server-${it.id}" }) { track ->
+                    listLayoutItems(
+                        items = state.server,
+                        layout = songsLayout,
+                        gridColumns = songsGridColumns,
+                        itemKey = { track -> "server-${track.id}" },
+                    ) { track, rowLayout ->
                         ServerRow(
                             track = track,
                             artUri = viewModel.artUri(track.coverArtId),
                             badge = { LibraryBadge(identity.imageModel) },
                             onClick = { viewModel.playServer(track) },
+                            layout = rowLayout,
+                            gridColumns = songsGridColumns,
                         )
                     }
                 } else if (state.serverLoading) {
@@ -194,10 +216,17 @@ fun SearchScreen(
                             muted = chrome.muted,
                         )
                     }
-                    items(items = state.youtube, key = { "yt-${it.videoId}" }) { result ->
+                    listLayoutItems(
+                        items = state.youtube,
+                        layout = songsLayout,
+                        gridColumns = songsGridColumns,
+                        itemKey = { result -> "yt-${result.videoId}" },
+                    ) { result, rowLayout ->
                         YoutubeRow(
                             result = result,
                             onClick = { viewModel.playYoutube(result) },
+                            layout = rowLayout,
+                            gridColumns = songsGridColumns,
                         )
                     }
                 }
@@ -407,8 +436,89 @@ private fun ServerRow(
     artUri: Uri?,
     badge: @Composable () -> Unit,
     onClick: () -> Unit,
+    layout: AppListLayout = AppListLayout.PILLS,
+    gridColumns: Int = 2,
 ) {
     val chrome = LocalChrome.current
+    if (layout != AppListLayout.PILLS) {
+        val subtitle = listOfNotNull(
+            track.artist.takeIf { it.isNotBlank() },
+            track.album.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").ifBlank { null }
+        val detail = listOfNotNull(
+            track.format?.uppercase()?.takeIf { it.isNotBlank() },
+            track.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" },
+        ).joinToString(" · ").ifBlank { null }
+        val cover: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit =
+            { modifier, shape ->
+                Box(
+                    modifier = modifier
+                        .clip(shape)
+                        .background(chrome.ink.copy(alpha = 0.07f)),
+                ) {
+                    if (artUri != null) {
+                        AsyncImage(
+                            model = artUri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        when (layout) {
+            AppListLayout.PILLS -> Unit
+            AppListLayout.COMPACT_LIST -> CompactListRow(
+                title = track.title,
+                subtitle = subtitle,
+                onClick = onClick,
+                leading = { cover(Modifier.fillMaxSize(), RoundedCornerShape(9.dp)) },
+                trailing = { badge() },
+            )
+            AppListLayout.DETAILED_LIST -> DetailedListRow(
+                title = track.title,
+                subtitle = subtitle,
+                detail = detail,
+                onClick = onClick,
+                leading = { cover(Modifier.fillMaxSize(), RoundedCornerShape(14.dp)) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ListPlayBadge(onPlay = onClick, size = 30.dp)
+                        badge()
+                    }
+                },
+            )
+            AppListLayout.CARDS -> ListCard(
+                title = track.title,
+                subtitle = subtitle,
+                onClick = onClick,
+                onPlay = onClick,
+                art = { modifier -> cover(modifier, RoundedCornerShape(16.dp)) },
+            )
+            AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+                title = track.title,
+                subtitle = subtitle,
+                detail = detail,
+                onClick = onClick,
+                leading = { cover(Modifier.fillMaxSize(), RoundedCornerShape(18.dp)) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ListPlayBadge(onPlay = onClick, size = 34.dp)
+                        badge()
+                    }
+                },
+            )
+            AppListLayout.GRID -> ListGridTile(
+                title = track.title,
+                subtitle = subtitle,
+                onClick = onClick,
+                onPlay = onClick,
+                showSubtitle = gridColumns <= 3,
+                art = { modifier -> cover(modifier, RoundedCornerShape(14.dp)) },
+            )
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -469,8 +579,86 @@ private fun ServerRow(
 private fun YoutubeRow(
     result: YoutubeTrack,
     onClick: () -> Unit,
+    layout: AppListLayout = AppListLayout.PILLS,
+    gridColumns: Int = 2,
 ) {
     val chrome = LocalChrome.current
+    if (layout != AppListLayout.PILLS) {
+        val subtitle = listOfNotNull(
+            result.artist.takeIf { it.isNotBlank() },
+            result.durationMs?.let(::formatDuration),
+        ).joinToString(" · ").ifBlank { null }
+        val thumb = result.thumbnailUrl
+        val cover: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit =
+            { modifier, shape ->
+                Box(
+                    modifier = modifier
+                        .clip(shape)
+                        .background(chrome.ink.copy(alpha = 0.07f)),
+                ) {
+                    if (!thumb.isNullOrBlank()) {
+                        AsyncImage(
+                            model = thumb,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        when (layout) {
+            AppListLayout.PILLS -> Unit
+            AppListLayout.COMPACT_LIST -> CompactListRow(
+                title = result.title,
+                subtitle = subtitle,
+                onClick = onClick,
+                leading = { cover(Modifier.fillMaxSize(), RoundedCornerShape(9.dp)) },
+                trailing = { YtMusicMark(size = 18.dp) },
+            )
+            AppListLayout.DETAILED_LIST -> DetailedListRow(
+                title = result.title,
+                subtitle = subtitle,
+                detail = null,
+                onClick = onClick,
+                leading = { cover(Modifier.fillMaxSize(), RoundedCornerShape(14.dp)) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ListPlayBadge(onPlay = onClick, size = 30.dp)
+                        YtMusicMark(size = 18.dp)
+                    }
+                },
+            )
+            AppListLayout.CARDS -> ListCard(
+                title = result.title,
+                subtitle = result.artist.takeIf { it.isNotBlank() },
+                onClick = onClick,
+                onPlay = onClick,
+                art = { modifier -> cover(modifier, RoundedCornerShape(16.dp)) },
+            )
+            AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+                title = result.title,
+                subtitle = subtitle,
+                detail = null,
+                onClick = onClick,
+                leading = { cover(Modifier.fillMaxSize(), RoundedCornerShape(18.dp)) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ListPlayBadge(onPlay = onClick, size = 34.dp)
+                        YtMusicMark(size = 18.dp)
+                    }
+                },
+            )
+            AppListLayout.GRID -> ListGridTile(
+                title = result.title,
+                subtitle = result.artist.takeIf { it.isNotBlank() },
+                onClick = onClick,
+                onPlay = onClick,
+                showSubtitle = gridColumns <= 3,
+                art = { modifier -> cover(modifier, RoundedCornerShape(14.dp)) },
+            )
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -528,7 +716,7 @@ private fun YoutubeRow(
     }
 }
 
-/** The library's own mark, falling back to a neutral yellow tile with a sparkle. */
+/** The library's own mark, falling back to the theme accent tile with a sparkle. */
 @Composable
 private fun LibraryBadge(imageModel: Any?) {
     if (imageModel != null) {
@@ -541,17 +729,18 @@ private fun LibraryBadge(imageModel: Any?) {
                 .clip(CircleShape),
         )
     } else {
+        val chrome = LocalChrome.current
         Box(
             modifier = Modifier
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFFFC21A)),
+                .background(chrome.accent),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = PlayerIcons.Sparkle,
                 contentDescription = null,
-                tint = Color(0xFF111111),
+                tint = chrome.accentInk,
                 modifier = Modifier.size(13.dp),
             )
         }

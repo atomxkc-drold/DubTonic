@@ -22,11 +22,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +55,13 @@ import coil3.compose.AsyncImage
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.remote.SubsonicUrls
 import com.dubtonic.app.feature.player.CodecQualityBadge
+import com.dubtonic.app.domain.settings.AppListLayout
+import com.dubtonic.app.feature.library.CompactListRow
+import com.dubtonic.app.feature.library.DetailedListRow
+import com.dubtonic.app.feature.library.ListCard
+import com.dubtonic.app.feature.library.ListDetailedCard
+import com.dubtonic.app.feature.library.ListGridTile
+import com.dubtonic.app.feature.library.ListPlayBadge
 import com.dubtonic.app.feature.library.SwipeToQueue
 import com.dubtonic.app.playback.toMediaItem
 import com.dubtonic.app.ui.chrome.BrandBlue
@@ -227,7 +242,27 @@ fun DetailTrackRow(
     onOpenDetail: (() -> Unit)? = null,
     position: Int? = null,
     modifier: Modifier = Modifier,
+    layout: AppListLayout = AppListLayout.PILLS,
+    gridColumns: Int = 2,
 ) {
+    if (layout != AppListLayout.PILLS) {
+        DetailTrackCard(
+            track = track,
+            artwork = artwork,
+            isPlaying = isPlaying,
+            layout = layout,
+            gridColumns = gridColumns,
+            onPlay = onPlay,
+            onAddToQueue = onAddToQueue,
+            onPlayNext = onPlayNext,
+            onOpenAlbum = onOpenAlbum,
+            onOpenArtist = onOpenArtist,
+            onAddToPlaylist = onAddToPlaylist,
+            onOpenDetail = onOpenDetail,
+            modifier = modifier,
+        )
+        return
+    }
     val chrome = LocalChrome.current
     val fill = glassPillFill()
     val ink = glassPillInk(fill)
@@ -339,6 +374,214 @@ fun DetailTrackRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DetailCover(
+    uri: Uri?,
+    fallback: String,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(14.dp),
+) {
+    val chrome = LocalChrome.current
+    if (uri != null) {
+        AsyncImage(
+            model = uri,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(shape),
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(chrome.ink.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = fallback.take(1).uppercase().ifBlank { "?" },
+                color = chrome.ink,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+/** Alternate layouts for detail track lists when Settings → Lists switches Songs away from Pills. */
+@Composable
+private fun DetailTrackCard(
+    track: Track,
+    artwork: Uri?,
+    isPlaying: Boolean,
+    layout: AppListLayout,
+    gridColumns: Int,
+    onPlay: () -> Unit,
+    onAddToQueue: (() -> Unit)?,
+    onPlayNext: (() -> Unit)?,
+    onOpenAlbum: (() -> Unit)?,
+    onOpenArtist: (() -> Unit)?,
+    onAddToPlaylist: (() -> Unit)?,
+    onOpenDetail: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val chrome = LocalChrome.current
+    val subtitle = track.artist.ifBlank { null }
+    val detail = listOfNotNull(
+        track.album.takeIf { it.isNotBlank() },
+        track.format?.uppercase()?.takeIf { it.isNotBlank() },
+        track.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" },
+    ).joinToString(" · ")
+    var menuOpen by remember(track.id) { mutableStateOf(false) }
+    val menu: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = "Options for ${track.title}",
+                    tint = chrome.ink.copy(alpha = 0.55f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (onPlayNext != null) {
+                    DropdownMenuItem(
+                        text = { Text("Play next") },
+                        onClick = { menuOpen = false; onPlayNext() },
+                    )
+                }
+                if (onAddToQueue != null) {
+                    DropdownMenuItem(
+                        text = { Text("Add to queue") },
+                        onClick = { menuOpen = false; onAddToQueue() },
+                    )
+                }
+                if (onAddToPlaylist != null) {
+                    DropdownMenuItem(
+                        text = { Text("Add to playlist") },
+                        onClick = { menuOpen = false; onAddToPlaylist() },
+                    )
+                }
+                if (onOpenArtist != null) {
+                    DropdownMenuItem(
+                        text = { Text("Go to ${track.artist}") },
+                        onClick = { menuOpen = false; onOpenArtist() },
+                    )
+                }
+                if (onOpenAlbum != null) {
+                    DropdownMenuItem(
+                        text = { Text("Go to ${track.album}") },
+                        onClick = { menuOpen = false; onOpenAlbum() },
+                    )
+                }
+                if (onOpenDetail != null) {
+                    DropdownMenuItem(
+                        text = { Text("Song details") },
+                        onClick = { menuOpen = false; onOpenDetail() },
+                    )
+                }
+            }
+        }
+    }
+    when (layout) {
+        AppListLayout.PILLS -> Unit
+        AppListLayout.COMPACT_LIST -> CompactListRow(
+            title = track.title,
+            subtitle = listOfNotNull(
+                track.artist.takeIf { it.isNotBlank() },
+                track.album.takeIf { it.isNotBlank() },
+            ).joinToString(" · ").ifBlank { null },
+            modifier = modifier,
+            onClick = onPlay,
+            playing = isPlaying,
+            leading = {
+                DetailCover(
+                    uri = artwork,
+                    fallback = track.album.ifBlank { track.title },
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(9.dp),
+                )
+            },
+            trailing = { menu() },
+        )
+        AppListLayout.DETAILED_LIST -> DetailedListRow(
+            title = track.title,
+            subtitle = subtitle,
+            detail = detail.ifBlank { null },
+            modifier = modifier,
+            onClick = onPlay,
+            playing = isPlaying,
+            leading = {
+                DetailCover(
+                    uri = artwork,
+                    fallback = track.album.ifBlank { track.title },
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(14.dp),
+                )
+            },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ListPlayBadge(onPlay = onPlay, size = 30.dp)
+                    menu()
+                }
+            },
+        )
+        AppListLayout.CARDS -> ListCard(
+            title = track.title,
+            subtitle = subtitle,
+            modifier = modifier,
+            onClick = onPlay,
+            playing = isPlaying,
+            onPlay = onPlay,
+            art = { artModifier ->
+                DetailCover(
+                    uri = artwork,
+                    fallback = track.album.ifBlank { track.title },
+                    modifier = artModifier,
+                    shape = RoundedCornerShape(16.dp),
+                )
+            },
+        )
+        AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+            title = track.title,
+            subtitle = subtitle,
+            detail = detail.ifBlank { null },
+            modifier = modifier,
+            onClick = onPlay,
+            playing = isPlaying,
+            leading = {
+                DetailCover(
+                    uri = artwork,
+                    fallback = track.album.ifBlank { track.title },
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(18.dp),
+                )
+            },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ListPlayBadge(onPlay = onPlay, size = 34.dp)
+                    menu()
+                }
+            },
+        )
+        AppListLayout.GRID -> ListGridTile(
+            title = track.title,
+            subtitle = subtitle,
+            modifier = modifier,
+            onClick = onPlay,
+            playing = isPlaying,
+            onPlay = onPlay,
+            showSubtitle = gridColumns <= 3,
+            art = { artModifier ->
+                DetailCover(
+                    uri = artwork,
+                    fallback = track.album.ifBlank { track.title },
+                    modifier = artModifier,
+                    shape = RoundedCornerShape(14.dp),
+                )
+            },
+        )
     }
 }
 

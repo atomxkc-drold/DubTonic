@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,11 +20,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
+import com.dubtonic.app.feature.library.CompactListRow
+import com.dubtonic.app.feature.library.DetailedListRow
+import com.dubtonic.app.feature.library.ListCard
+import com.dubtonic.app.feature.library.ListDetailedCard
+import com.dubtonic.app.feature.library.ListGridTile
+import com.dubtonic.app.feature.library.ListPlayBadge
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,14 +46,20 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.dubtonic.app.R
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.components.SourceIconBadge
@@ -80,9 +101,21 @@ fun QueueSheet(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
+    var query by remember { mutableStateOf("") }
+    val visible = remember(state.queue, query) {
+        val needle = query.trim()
+        if (needle.isEmpty()) {
+            state.queue.withIndex().toList()
+        } else {
+            state.queue.withIndex().filter { (_, item) ->
+                item.title.contains(needle, ignoreCase = true) ||
+                    item.artist.contains(needle, ignoreCase = true)
+            }
+        }
+    }
 
-    LaunchedEffect(state.currentIndex, state.queue.size) {
-        if (state.queue.isNotEmpty() && state.currentIndex >= 0) {
+    LaunchedEffect(state.currentIndex, state.queue.size, query.isBlank()) {
+        if (query.isBlank() && state.queue.isNotEmpty() && state.currentIndex >= 0) {
             listState.scrollToItem(state.currentIndex.coerceAtMost(state.queue.lastIndex))
         }
     }
@@ -150,6 +183,8 @@ fun QueueSheet(
                     Text(
                         text = when {
                             state.queue.isEmpty() -> "Nothing queued"
+                            query.isNotBlank() ->
+                                stringResource(R.string.queue_search_count, visible.size, state.queue.size)
                             state.currentIndex >= 0 ->
                                 "Track ${state.currentIndex + 1} of ${state.queue.size}"
                             else -> "${state.queue.size} in queue"
@@ -172,6 +207,14 @@ fun QueueSheet(
             if (state.queue.isEmpty()) {
                 EmptyQueue(muteColor = subtle)
             } else {
+                QueueSearchPill(
+                    query = query,
+                    onQueryChange = { query = it },
+                    ink = ink,
+                    muted = subtle,
+                    accent = accent,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                )
                 // Stable identity per queue entry: the index is not part of the key, so
                 // removing one row does not invalidate every key after it. Duplicates of the
                 // same mediaId still get distinct keys.
@@ -183,33 +226,154 @@ fun QueueSheet(
                         "${item.mediaId}#$occurrence"
                     }
                 }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 460.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    itemsIndexed(
-                        items = state.queue,
-                        key = { index, _ -> queueKeys.getOrElse(index) { "queue-$index" } },
-                    ) { index, item ->
-                        QueueRow(
-                            item = item,
-                            isCurrent = index == state.currentIndex,
-                            accent = accent,
-                            ink = ink,
-                            muted = subtle,
-                            artworkBase = artworkBase,
-                            onPlay = { onPlayIndex(index) },
-                            onRemove = { onRemove(index) },
-                        )
+                val queueLayout = listLayoutFor(AppListCategory.SONGS)
+                val queueGridColumns = listGridColumnsFor(AppListCategory.SONGS)
+                if (visible.isEmpty()) {
+                    QueueNoMatches(ink = ink, muted = subtle)
+                } else if (queueLayout == AppListLayout.PILLS) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 370.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        itemsIndexed(
+                            items = visible,
+                            key = { _, entry ->
+                                queueKeys.getOrElse(entry.index) { "queue-${entry.index}" } + "#" + entry.index
+                            },
+                        ) { _, entry ->
+                            QueueRow(
+                                item = entry.value,
+                                isCurrent = entry.index == state.currentIndex,
+                                accent = accent,
+                                ink = ink,
+                                muted = subtle,
+                                artworkBase = artworkBase,
+                                onPlay = { onPlayIndex(entry.index) },
+                                onRemove = { onRemove(entry.index) },
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 370.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(
+                            if (queueLayout == AppListLayout.COMPACT_LIST) 4.dp else 8.dp,
+                        ),
+                    ) {
+                        listLayoutItems(
+                            items = visible,
+                            layout = queueLayout,
+                            gridColumns = queueGridColumns,
+                            itemKey = { entry -> queueKeys[entry.index] + "#" + entry.index },
+                        ) { entry, rowLayout ->
+                            QueueRow(
+                                item = entry.value,
+                                isCurrent = entry.index == state.currentIndex,
+                                accent = accent,
+                                ink = ink,
+                                muted = subtle,
+                                artworkBase = artworkBase,
+                                onPlay = { onPlayIndex(entry.index) },
+                                onRemove = { onRemove(entry.index) },
+                                layout = rowLayout,
+                                gridColumns = queueGridColumns,
+                            )
+                        }
                     }
                 }
             }
         }
         }
+    }
+}
+
+@Composable
+private fun QueueSearchPill(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    ink: Color,
+    muted: Color,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(PillShape)
+            .background(ink.copy(alpha = 0.08f))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Search,
+            contentDescription = null,
+            tint = muted,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.queue_search_hint),
+                    color = muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(color = ink, fontSize = 12.sp),
+                cursorBrush = SolidColor(accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = stringResource(R.string.queue_search_clear),
+                tint = muted,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .clickable { onQueryChange("") }
+                    .padding(8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QueueNoMatches(ink: Color, muted: Color) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.queue_search_empty_title),
+            color = ink.copy(alpha = 0.85f),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.queue_search_empty_body),
+            color = muted,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -254,7 +418,116 @@ private fun QueueRow(
     artworkBase: Color,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
+    layout: AppListLayout = AppListLayout.PILLS,
+    gridColumns: Int = 2,
 ) {
+    if (layout != AppListLayout.PILLS) {
+        val title = item.title.ifBlank { "Unknown track" }
+        val subtitle = item.artist.ifBlank { "Unknown artist" }
+        val detail = listOfNotNull(
+            item.source.name.lowercase().replaceFirstChar { it.uppercase() },
+            if (item.durationMs > 0) clock(item.durationMs) else null,
+        ).joinToString(" · ").ifBlank { null }
+        val cover: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit =
+            { modifier, shape ->
+                Box(
+                    modifier = modifier
+                        .clip(shape)
+                        .background(artworkBase),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (item.artworkUri != null) {
+                        AsyncImage(
+                            model = item.artworkUri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = PlayerIcons.Queue,
+                            contentDescription = null,
+                            tint = muted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        val removeButton: @Composable () -> Unit = {
+            if (!isCurrent) {
+                IconButton(onClick = onRemove, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Remove ${item.title} from queue",
+                        tint = muted.copy(alpha = 0.55f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        when (layout) {
+            AppListLayout.PILLS -> Unit
+            AppListLayout.COMPACT_LIST -> CompactListRow(
+                title = title,
+                subtitle = subtitle,
+                onClick = onPlay,
+                playing = isCurrent,
+                leading = {
+                    cover(Modifier.fillMaxSize(), RoundedCornerShape(9.dp))
+                },
+                trailing = { removeButton() },
+            )
+            AppListLayout.DETAILED_LIST -> DetailedListRow(
+                title = title,
+                subtitle = subtitle,
+                detail = detail,
+                onClick = onPlay,
+                playing = isCurrent,
+                leading = {
+                    cover(Modifier.fillMaxSize(), RoundedCornerShape(14.dp))
+                },
+                trailing = { removeButton() },
+            )
+            AppListLayout.CARDS -> ListCard(
+                title = title,
+                subtitle = subtitle,
+                onClick = onPlay,
+                playing = isCurrent,
+                onPlay = onPlay,
+                art = { modifier ->
+                    cover(modifier, RoundedCornerShape(16.dp))
+                },
+            )
+            AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+                title = title,
+                subtitle = subtitle,
+                detail = detail,
+                onClick = onPlay,
+                playing = isCurrent,
+                leading = {
+                    cover(Modifier.fillMaxSize(), RoundedCornerShape(18.dp))
+                },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ListPlayBadge(onPlay = onPlay, size = 34.dp)
+                        removeButton()
+                    }
+                },
+            )
+            AppListLayout.GRID -> ListGridTile(
+                title = title,
+                subtitle = subtitle,
+                onClick = onPlay,
+                playing = isCurrent,
+                onPlay = onPlay,
+                showSubtitle = gridColumns <= 3,
+                art = { modifier ->
+                    cover(modifier, RoundedCornerShape(14.dp))
+                },
+            )
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

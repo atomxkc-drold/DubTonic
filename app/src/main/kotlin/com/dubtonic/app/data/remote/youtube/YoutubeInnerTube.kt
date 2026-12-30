@@ -273,7 +273,7 @@ class YoutubeInnerTube @Inject constructor(
         for (attempt in 0..1) {
             val visitorData = visitor()
             for (client in PLAYER_CLIENTS) {
-                val response = runCatching {
+                val attempt = runCatching {
                     post(
                         endpoint = "player",
                         body = buildJsonObject {
@@ -289,8 +289,17 @@ class YoutubeInnerTube @Inject constructor(
                         clientName = client.headerName,
                         clientVersion = client.version,
                         userAgent = client.userAgent,
+                        throwOnFailure = true,
                     )
-                }.getOrNull() ?: continue
+                }
+                val response = attempt.getOrNull()
+                if (response == null) {
+                    attempt.exceptionOrNull()?.let { error ->
+                        lastReason = error.message?.takeIf { it.isNotBlank() }
+                            ?: "YouTube Music is unreachable on this network"
+                    }
+                    continue
+                }
 
                 val status = response.obj("playabilityStatus")?.str("status")
                 if (status != null && status != "OK") {
@@ -320,6 +329,7 @@ class YoutubeInnerTube @Inject constructor(
         clientName: String = WEB_CLIENT_NAME,
         clientVersion: String = WEB_CLIENT_VERSION,
         userAgent: String = WEB_USER_AGENT,
+        throwOnFailure: Boolean = false,
     ): JsonObject? = withContext(Dispatchers.IO) {
         val activeCookies = cookieHeader ?: if (useStoredCookies) cookies.cookieHeader() else null
         if (requireAuth && activeCookies == null) return@withContext null
@@ -357,6 +367,9 @@ class YoutubeInnerTube @Inject constructor(
                     continue
                 }
                 Log.w(TAG, "InnerTube $endpoint failed: ${lastError?.javaClass?.simpleName}")
+                if (throwOnFailure) {
+                    throw lastError ?: java.io.IOException("YouTube Music request failed")
+                }
                 return@withContext null
             }
             val code = response.code
@@ -544,11 +557,27 @@ class YoutubeInnerTube @Inject constructor(
             .takeIf { it.isNotBlank() }
             ?: return null
         val subtitleRuns = runsList.getOrNull(1) ?: JsonArray(emptyList())
+        val fixedRuns = renderer.arr("fixedColumns")?.mapNotNull { column ->
+            column.obj("musicResponsiveListItemFixedColumnRenderer")
+                ?.obj("text")
+                ?.arr("runs")
+        }?.firstOrNull() ?: JsonArray(emptyList())
         val artist = subtitleRuns.runsForPage("MUSIC_PAGE_TYPE_ARTIST").ifBlank {
             subtitleRuns.text().substringBefore('•').trim()
         }
-        val album = subtitleRuns.runsForPage("MUSIC_PAGE_TYPE_ALBUM")
-        val durationMs = subtitleRuns.lastOrNull { it.text().contains(':') }
+        // Playlist rows sometimes omit the album page type; the subtitle is still
+        // "Artist • Album • duration", so keep the middle segment as a fallback.
+        val album = subtitleRuns.runsForPage("MUSIC_PAGE_TYPE_ALBUM").ifBlank {
+            subtitleRuns.text()
+                .split('•')
+                .map { it.trim() }
+                .drop(1)
+                .firstOrNull { it.isNotBlank() && !it.contains(':') && it != artist }
+                .orEmpty()
+        }
+        // Search rows put the duration in the subtitle; playlist rows use a fixed column.
+        val durationMs = (subtitleRuns.toList() + fixedRuns.toList())
+            .lastOrNull { it.text().contains(':') }
             ?.text()
             ?.let(::parseDurationMs)
             ?: 0L
@@ -671,8 +700,7 @@ class YoutubeInnerTube @Inject constructor(
         }
     }
 
-    private fun upscaleThumbnail(url: String): String =
-        url.replace(Regex("=w\\d+-h\\d+"), "=w544-h544")
+    private fun upscaleThumbnail(url: String): String = YoutubeArtwork.highRes(url)
 
     private data class PlayerClient(
         val name: String,

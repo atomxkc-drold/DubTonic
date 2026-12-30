@@ -360,6 +360,13 @@ fun OnboardingScreen(
                 onClick = {
                     if (selected != null) closeSource() else viewModel.completeOnboarding()
                 },
+                modifier = if (dark) {
+                    Modifier
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.88f))
+                },
             ) {
                 Text(
                     text = if (selected != null) {
@@ -441,42 +448,34 @@ private fun SplashBackdrop(
                     .graphicsLayer {
                         scaleX = 1.16f
                         scaleY = 1.16f
-                        alpha = if (dark) 0.88f else 0.52f
+                        alpha = if (dark) 0.88f else 1f
                     }
                     .blur(if (dark) 44.dp else 32.dp),
             )
         }
 
-        // The scrim keeps the wordmark, the skip button and the album credit readable
-        // on any cover. The bundled cover is already dark, so it gets a lighter touch
-        // than a random album, which may be bright.
-        val fallbackArt = backdrop.url == null
-        val scrimTop = when {
-            dark && fallbackArt -> 0.20f
-            dark -> 0.42f
-            fallbackArt -> 0.58f
-            else -> 0.62f
-        }
-        val scrimMid = when {
-            dark && fallbackArt -> 0.40f
-            dark -> 0.50f
-            fallbackArt -> 0.72f
-            else -> 0.75f
-        }
-        val scrimBottom = if (dark) 0.84f else 0.92f
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(if (dark) 0xFF07090B else 0xFFF0F2F5).copy(alpha = scrimTop),
-                            Color(if (dark) 0xFF07090B else 0xFFF0F2F5).copy(alpha = scrimMid),
-                            Color(if (dark) 0xFF07090B else 0xFFF0F2F5).copy(alpha = scrimBottom),
+        // The dark scrim keeps the wordmark, the skip button and the album credit readable
+        // on any cover. In light mode the backdrop stays unfiltered so no white wash hides
+        // the art; text gets small white pills instead.
+        if (dark) {
+            val fallbackArt = backdrop.url == null
+            val scrimTop = if (fallbackArt) 0.20f else 0.42f
+            val scrimMid = if (fallbackArt) 0.40f else 0.50f
+            val scrimBottom = 0.84f
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF07090B).copy(alpha = scrimTop),
+                                Color(0xFF07090B).copy(alpha = scrimMid),
+                                Color(0xFF07090B).copy(alpha = scrimBottom),
+                            ),
                         ),
                     ),
-                ),
-        )
+            )
+        }
         Box(Modifier.fillMaxSize().matteGrain(alpha = if (dark) 0.032f else 0.02f))
     }
 }
@@ -498,23 +497,26 @@ private fun BackdropCredit(
                 .build()
         }
     }
-    val value = listOf(backdrop.artist, backdrop.album)
-        .filter { it.isNotBlank() }
-        .joinToString(" · ")
-    val thumbShape = RoundedCornerShape(9.dp)
+    val title = backdrop.title.trim().ifBlank { backdrop.artist }
+    val artist = if (title == backdrop.artist) "" else backdrop.artist.trim()
+    val thumbShape = RoundedCornerShape(14.dp)
+    val cardShape = RoundedCornerShape(26.dp)
+    val primaryInk = if (dark) Color(0xFFF7F6F2) else Color(0xFF17191D)
+    val secondaryInk = if (dark) Color.White.copy(alpha = 0.66f) else Color(0xFF4F555C)
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .widthIn(max = 280.dp)
+            .clip(cardShape)
             .background(
                 if (dark) {
-                    Color.Black.copy(alpha = 0.30f)
+                    Color(0xFF16181B).copy(alpha = 0.62f)
                 } else {
-                    Color.White.copy(alpha = 0.58f)
+                    Color.White.copy(alpha = 0.82f)
                 },
             )
-            .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (thumbRequest != null) {
             AsyncImage(
@@ -523,7 +525,7 @@ private fun BackdropCredit(
                 contentScale = ContentScale.Crop,
                 error = painterResource(R.drawable.onboarding_credit_art),
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(60.dp)
                     .clip(thumbShape),
             )
         } else {
@@ -532,31 +534,39 @@ private fun BackdropCredit(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(60.dp)
                     .clip(thumbShape),
             )
         }
         Column(
-            modifier = Modifier.widthIn(max = 220.dp),
-            horizontalAlignment = Alignment.End,
+            modifier = Modifier.widthIn(max = 190.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Text(
                 text = stringResource(R.string.onboarding_background_album_label),
-                color = mutedInk(dark).copy(alpha = 0.66f),
-                fontSize = 7.sp,
+                color = secondaryInk,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
-                letterSpacing = 1.0.sp,
+                letterSpacing = 1.2.sp,
                 maxLines = 1,
             )
-            Spacer(Modifier.height(2.dp))
             Text(
-                text = value,
-                color = mutedInk(dark),
-                fontSize = 10.sp,
-                textAlign = TextAlign.End,
-                maxLines = 2,
+                text = title,
+                color = primaryInk,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (artist.isNotBlank()) {
+                Text(
+                    text = artist,
+                    color = secondaryInk,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -593,7 +603,17 @@ private fun BrandHeader(
                         scaleX = 0.72f + 0.28f * titleProgress
                         scaleY = 0.72f + 0.28f * titleProgress
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                    },
+                    }
+                    .then(
+                        if (dark) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.88f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        },
+                    ),
             ) {
                 Text(
                     text = buildAnnotatedString {
@@ -660,6 +680,7 @@ private fun SourceTable(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.4.sp,
+                modifier = Modifier.legibleOnCover(dark, horizontal = 9.dp, vertical = 3.dp),
             )
             Spacer(Modifier.weight(1f))
             Text(
@@ -668,6 +689,7 @@ private fun SourceTable(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.4.sp,
+                modifier = Modifier.legibleOnCover(dark, horizontal = 9.dp, vertical = 3.dp),
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -697,7 +719,9 @@ private fun SourceTable(
             color = mutedInk(dark),
             fontSize = 12.sp,
             letterSpacing = 0.2.sp,
-            modifier = Modifier.padding(horizontal = 5.dp),
+            modifier = Modifier
+                .padding(horizontal = 5.dp)
+                .legibleOnCover(dark),
         )
     }
 }
@@ -717,7 +741,13 @@ private fun SourceRow(
             .height(74.dp)
             .mattePress(interaction, pressedScale = 0.985f)
             .clip(RoundedCornerShape(22.dp))
-            .background(ink.copy(alpha = if (dark) 0.048f else 0.035f))
+            .background(
+                if (dark) {
+                    ink.copy(alpha = 0.048f)
+                } else {
+                    Color.White.copy(alpha = 0.88f)
+                },
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -865,6 +895,7 @@ private fun FocusBody(
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.3).sp,
             textAlign = TextAlign.Center,
+            modifier = Modifier.legibleOnCover(dark, horizontal = 14.dp, vertical = 6.dp),
         )
         Spacer(Modifier.height(4.dp))
         Text(
@@ -876,6 +907,7 @@ private fun FocusBody(
             color = mutedInk(dark),
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
+            modifier = Modifier.legibleOnCover(dark, horizontal = 11.dp, vertical = 4.dp),
         )
         Spacer(Modifier.height(18.dp))
         AnimatedVisibility(
@@ -1317,6 +1349,23 @@ private fun ActionPill(
 @Composable
 private fun mutedInk(dark: Boolean): Color =
     if (dark) Color.White.copy(alpha = 0.62f) else Color(0xFF4F555C)
+
+/**
+ * In light mode the cover stays visible with no white wash, so text sitting directly on it
+ * gets a matte white capsule. Dark mode keeps its own scrim and needs no per-text pill.
+ */
+private fun Modifier.legibleOnCover(
+    dark: Boolean,
+    horizontal: Dp = 11.dp,
+    vertical: Dp = 5.dp,
+): Modifier = if (dark) {
+    this
+} else {
+    this
+        .clip(CircleShape)
+        .background(Color.White.copy(alpha = 0.88f))
+        .padding(horizontal = horizontal, vertical = vertical)
+}
 
 @Composable
 private fun noticeColor(kind: OnboardingNotice, dark: Boolean): Color = when (kind) {

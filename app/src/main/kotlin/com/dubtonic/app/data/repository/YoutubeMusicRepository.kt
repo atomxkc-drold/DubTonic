@@ -7,6 +7,7 @@ import com.dubtonic.app.data.local.entity.TrackEntity
 import com.dubtonic.app.data.local.preserveLocalTrackState
 import com.dubtonic.app.data.local.toEntity
 import com.dubtonic.app.data.local.toModel
+import com.dubtonic.app.data.remote.youtube.YoutubeArtwork
 import com.dubtonic.app.data.remote.youtube.YoutubeInnerTube
 import com.dubtonic.app.data.remote.youtube.YoutubePlaylist
 import com.dubtonic.app.data.remote.youtube.YoutubeCookiesStore
@@ -158,9 +159,13 @@ class YoutubeMusicRepository @Inject constructor(
                 fresh
             } else {
                 val merged = preserveLocalTrackState(fresh, current)
+                // A resolved release cover (MusicBrainz/iTunes) must survive list refreshes;
+                // only fall back to the thumbnail when the row has no better artwork yet.
+                val keptCover = current.coverArtId
+                    ?.takeIf { it.isNotBlank() && !it.isYoutubeThumbnail() }
                 merged.copy(
                     addedAtMs = if (current.addedAtMs > 0L) current.addedAtMs else now,
-                    coverArtId = fresh.coverArtId ?: current.coverArtId,
+                    coverArtId = keptCover ?: fresh.coverArtId ?: current.coverArtId,
                 )
             }
         }
@@ -195,7 +200,8 @@ class YoutubeMusicRepository @Inject constructor(
             artist = artist,
             album = album,
             durationMs = durationMs,
-            thumbnailUrl = coverArtId,
+            // Old rows may still hold the small 544px thumbnail; upgrade on the way out.
+            thumbnailUrl = coverArtId?.let(YoutubeArtwork::highRes),
         )
     }
 
@@ -271,7 +277,9 @@ class YoutubeMusicRepository @Inject constructor(
         } ?: groups.firstOrNull { similar(it.title, release) } ?: return null
         val cover = runCatching { coverArt.releaseGroup(best.id) }.getOrNull() ?: return null
         val image = cover.images.firstOrNull { it.front } ?: cover.images.firstOrNull()
-        return image?.thumbnails?.large ?: image?.image
+        // Cover Art Archive exposes a 1200px thumbnail next to the 500px "large" one; keep
+        // the original image as the final fallback for releases without thumbnails.
+        return image?.thumbnails?.large1200 ?: image?.thumbnails?.large ?: image?.image
     }
 
     private suspend fun itunesCover(artist: String, release: String): String? {
@@ -299,8 +307,8 @@ class YoutubeMusicRepository @Inject constructor(
     }
 
     private fun upscaleItunesArtwork(url: String?): String? =
-        url?.replace("100x100bb", "600x600bb")
-            ?.replace("100x100", "600x600")
+        url?.replace("100x100bb", "1000x1000bb")
+            ?.replace("100x100", "1000x1000")
 
     private fun similar(a: String?, b: String): Boolean {
         val left = normalize(a)

@@ -22,5 +22,6 @@ fun EqualizerHost(
         onBandsChange = viewModel::setEqualizerBands,
         onReset = viewModel::resetEqualizerBands,
         onDismiss = onDismiss,
+        compatibilityBypass = appSettings.playback.audioCompatibilityMode,
     )
 }

@@ -65,9 +65,13 @@ data class LibraryUiState(
     val artistCount: Int = 0,
     /** Media id of the sounding track, so lists can mark the row that is playing. */
     val currentTrackId: String = "",
+    /** Raw MediaSession media id, before canonical/server resolution, for Local matching. */
+    val currentMediaId: String = "",
     val currentAlbumId: String? = null,
     val currentArtistId: String? = null,
     val currentIsPlaying: Boolean = false,
+    /** Ids (raw, local URI and canonical) of favourited rows, for the Local section lookup. */
+    val favoriteKeys: Set<String> = emptySet(),
 )
 
 enum class LibraryFilter {
@@ -91,12 +95,15 @@ sealed interface LibraryIntent {
     data class PlayLocal(val index: Int) : LibraryIntent
     data class PlayNextLocal(val uri: String) : LibraryIntent
     data class AddToQueueLocal(val uri: String) : LibraryIntent
+    data object RescanLocal : LibraryIntent
     data class SectionChanged(val section: LibrarySection) : LibraryIntent
     data class TrackSortChanged(val sort: TrackSort) : LibraryIntent
     data class PlayAlbum(val albumId: String) : LibraryIntent
     data class PlayArtist(val artistId: String) : LibraryIntent
     data class PlayPlaylist(val playlistId: String) : LibraryIntent
     data object ShuffleAll : LibraryIntent
+    data object ShuffleAlbums : LibraryIntent
+    data object ShuffleArtists : LibraryIntent
     data class HideTrack(val key: String, val title: String) : LibraryIntent
     data object DismissMessage : LibraryIntent
 }
@@ -130,6 +137,7 @@ class LibraryViewModel @Inject constructor(
     private val artistProfiles: ArtistProfileRepository,
     private val settingsRepository: SettingsRepository,
     private val syncCoordinator: com.dubtonic.app.data.sync.SyncCoordinator,
+    private val cacheEvictor: com.dubtonic.app.data.cache.AudioCacheEvictor,
 ) : ViewModel() {
 
     private val hiddenTrackKeys = settingsRepository.settings
@@ -294,14 +302,32 @@ class LibraryViewModel @Inject constructor(
             is LibraryIntent.PlayLocal -> playLocal(intent.index)
             is LibraryIntent.PlayNextLocal -> queueLocal(intent.uri, playNext = true)
             is LibraryIntent.AddToQueueLocal -> queueLocal(intent.uri, playNext = false)
+            LibraryIntent.RescanLocal -> rescanLocal()
             is LibraryIntent.SectionChanged -> section.value = intent.section
             is LibraryIntent.TrackSortChanged -> trackSort.value = intent.sort
             is LibraryIntent.PlayAlbum -> playAlbum(intent.albumId)
             is LibraryIntent.PlayArtist -> playArtist(intent.artistId)
             is LibraryIntent.PlayPlaylist -> playPlaylist(intent.playlistId)
             LibraryIntent.ShuffleAll -> shuffleAll()
+            LibraryIntent.ShuffleAlbums -> shuffleAlbums()
+            LibraryIntent.ShuffleArtists -> shuffleArtists()
             is LibraryIntent.HideTrack -> hideTrack(intent.key, intent.title)
             LibraryIntent.DismissMessage -> dismissMessageOrUndoHide()
+        }
+    }
+
+    /**
+     * Local-only rescan from the Local page: walks the granted device folders for music
+     * files and reconciles downloaded server files, without starting a full server sync.
+     */
+    private fun rescanLocal() {
+        if (localLibrary.state.value.scanning) return
+        viewModelScope.launch {
+            message.value = "Scanning device files and downloads…"
+            localLibrary.rescan()
+            cacheEvictor.reconcile()
+            val onDevice = localLibrary.state.value.tracks.size
+            message.value = "Local files rescanned · $onDevice on device"
         }
     }
 
@@ -443,9 +469,18 @@ class LibraryViewModel @Inject constructor(
             emptyList()
         }
 
+        val favoriteKeys = library.tracks.asSequence()
+            .filter { it.isFavorite }
+            .flatMap { track ->
+                sequenceOf(track.id, track.localUri.orEmpty(), track.canonicalId.orEmpty())
+            }
+            .filter { it.isNotBlank() }
+            .toSet()
+
         return LibraryUiState(
             tracks = tracksUi,
             downloaded = downloadedUi,
+            favoriteKeys = favoriteKeys,
             albums = albumsUi,
             artists = artistsUi,
             playlists = playlistsUi,
@@ -457,6 +492,7 @@ class LibraryViewModel @Inject constructor(
             trackSort = control.sort,
             artistCount = library.artists.size,
             currentTrackId = playingTrack?.id ?: currentTrackId,
+            currentMediaId = currentTrackId,
             currentAlbumId = playingTrack?.albumId,
             currentArtistId = playingTrack?.artistId,
             currentIsPlaying = currentIsPlaying,
@@ -565,6 +601,34 @@ class LibraryViewModel @Inject constructor(
         val tracks = state.value.tracks
         if (tracks.isEmpty()) return
         connection.playShuffled(tracks.map { it.track.toMediaItem(artworkFor(it.track.coverArtId)) })
+    }
+
+    private fun shuffleAlbums() {
+        val albumIds = state.value.albums.map { it.album.id }.toSet()
+        val tracks = allTracks.value.filter { it.albumId in albumIds }
+        if (tracks.isEmpty()) return
+        connection.playShuffled(tracks.map { it.toMediaItem(artworkFor(it.coverArtId)) })
+    }
+
+    private fun shuffleArtists() {
+        val artistIds = state.value.artists.map { it.artist.id }.toSet()
+        val tracks = allTracks.value.filter { it.artistId in artistIds }
+        if (tracks.isEmpty()) return
+        connection.playShuffled(tracks.map { it.toMediaItem(artworkFor(it.coverArtId)) })
+    }
+
+    /**
+     * Secret behind a five-second hold on the settings gear: a shuffled "Lucky dip" of
+     * liked songs, falling back to the visible library when nothing is liked yet.
+     */
+    fun playLuckyDip(): String {
+        val tracks = state.value.tracks
+        if (tracks.isEmpty()) return "Nothing in the library yet"
+        val liked = tracks.filter { it.track.isFavorite }
+        val pick = if (liked.isNotEmpty()) liked else tracks
+        connection.playShuffled(pick.map { it.track.toMediaItem(artworkFor(it.track.coverArtId)) })
+        return if (liked.isNotEmpty()) "Lucky dip · ${liked.size} liked songs"
+        else "Lucky dip · shuffling ${tracks.size} songs"
     }
 
     private fun sync() {

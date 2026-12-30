@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,11 +33,30 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.ImeAction
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
+import com.dubtonic.app.feature.library.CompactListRow
+import com.dubtonic.app.feature.library.DetailedListRow
+import com.dubtonic.app.feature.library.ListCard
+import com.dubtonic.app.feature.library.ListDetailedCard
+import com.dubtonic.app.feature.library.ListGridTile
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
+import com.dubtonic.app.feature.search.SearchHistoryStrip
+import com.dubtonic.app.feature.search.SearchHistoryViewModel
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +84,8 @@ fun AddSongsSheet(
     onAdd: (List<String>) -> Unit,
 ) {
     val chrome = LocalChrome.current
+    val historyVm: SearchHistoryViewModel = hiltViewModel()
+    val searchHistory by historyVm.history.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     // Negative means unlimited; zero means the playlist is already full.
@@ -147,19 +169,192 @@ fun AddSongsSheet(
                 placeholder = { Text("Search the library") },
                 singleLine = true,
                 colors = chromeFieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = {
+                    if (query.trim().isNotEmpty()) historyVm.remember(query)
+                }),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
             )
+            LaunchedEffect(query) {
+                val q = query.trim()
+                if (q.length >= 2) {
+                    delay(1400)
+                    historyVm.remember(q)
+                }
+            }
+            if (query.isBlank()) {
+                SearchHistoryStrip(
+                    history = searchHistory,
+                    onPick = { term ->
+                        query = term
+                        historyVm.remember(term)
+                    },
+                    onClear = historyVm::clear,
+                    modifier = Modifier.padding(top = 4.dp),
+                    horizontalPadding = 16.dp,
+                )
+            }
 
+            val songsLayout = listLayoutFor(AppListCategory.SONGS)
+            val songsGridColumns = listGridColumnsFor(AppListCategory.SONGS)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 430.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(
+                    if (songsLayout == AppListLayout.PILLS) 4.dp else 8.dp,
+                ),
             ) {
-                items(available, key = { it.id }) { track ->
+                if (songsLayout != AppListLayout.PILLS) {
+                    listLayoutItems(
+                        items = available,
+                        layout = songsLayout,
+                        gridColumns = songsGridColumns,
+                        itemKey = { track -> track.id },
+                    ) { track, rowLayout ->
+                        val checked = track.id in selected
+                        val canSelect = checked || selected.size < slotLimit
+                        val toggle: () -> Unit = {
+                            if (canSelect) {
+                                selected = if (checked) {
+                                    selected - track.id
+                                } else {
+                                    selected + track.id
+                                }
+                            }
+                        }
+                        val checkbox: @Composable () -> Unit = {
+                            Box(Modifier.padding(end = 6.dp)) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { on ->
+                                        selected = when {
+                                            on && selected.size < slotLimit -> selected + track.id
+                                            !on -> selected - track.id
+                                            else -> selected
+                                        }
+                                    },
+                                    enabled = canSelect,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = chrome.accent,
+                                        checkmarkColor = chrome.accentInk,
+                                        uncheckedColor = chrome.ink.copy(alpha = 0.4f),
+                                    ),
+                                )
+                            }
+                        }
+                        val cover: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit =
+                            { modifier, shape ->
+                                Box(
+                                    modifier = modifier
+                                        .clip(shape)
+                                        .background(chrome.ink.copy(alpha = 0.08f)),
+                                ) {
+                                    artUri(track.coverArtId)?.let { uri ->
+                                        AsyncImage(
+                                            model = uri,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                            }
+                        val subtitle = "${track.artist} · ${track.album}"
+                        when (rowLayout) {
+                            AppListLayout.PILLS -> Unit
+                            AppListLayout.COMPACT_LIST -> CompactListRow(
+                                title = track.title,
+                                subtitle = subtitle,
+                                onClick = toggle,
+                                leading = {
+                                    cover(Modifier.fillMaxSize(), RoundedCornerShape(9.dp))
+                                },
+                                trailing = { checkbox() },
+                            )
+                            AppListLayout.DETAILED_LIST -> DetailedListRow(
+                                title = track.title,
+                                subtitle = subtitle,
+                                detail = null,
+                                onClick = toggle,
+                                leading = {
+                                    cover(Modifier.fillMaxSize(), RoundedCornerShape(14.dp))
+                                },
+                                trailing = { checkbox() },
+                            )
+                            AppListLayout.CARDS -> Box {
+                                ListCard(
+                                    title = track.title,
+                                    subtitle = track.artist.ifBlank { null },
+                                    onClick = toggle,
+                                    art = { modifier ->
+                                        cover(modifier, RoundedCornerShape(16.dp))
+                                    },
+                                )
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { on ->
+                                        selected = when {
+                                            on && selected.size < slotLimit -> selected + track.id
+                                            !on -> selected - track.id
+                                            else -> selected
+                                        }
+                                    },
+                                    enabled = canSelect,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = chrome.accent,
+                                        checkmarkColor = chrome.accentInk,
+                                        uncheckedColor = chrome.ink.copy(alpha = 0.4f),
+                                    ),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(10.dp),
+                                )
+                            }
+                            AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+                                title = track.title,
+                                subtitle = subtitle,
+                                detail = if (checked) "Selected" else null,
+                                onClick = toggle,
+                                leading = {
+                                    cover(Modifier.fillMaxSize(), RoundedCornerShape(18.dp))
+                                },
+                                trailing = { checkbox() },
+                            )
+                            AppListLayout.GRID -> Box {
+                                ListGridTile(
+                                    title = track.title,
+                                    subtitle = track.artist.ifBlank { null },
+                                    onClick = toggle,
+                                    showSubtitle = songsGridColumns <= 3,
+                                    art = { modifier ->
+                                        cover(modifier, RoundedCornerShape(14.dp))
+                                    },
+                                )
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { on ->
+                                        selected = when {
+                                            on && selected.size < slotLimit -> selected + track.id
+                                            !on -> selected - track.id
+                                            else -> selected
+                                        }
+                                    },
+                                    enabled = canSelect,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = chrome.accent,
+                                        checkmarkColor = chrome.accentInk,
+                                        uncheckedColor = chrome.ink.copy(alpha = 0.4f),
+                                    ),
+                                    modifier = Modifier.padding(4.dp),
+                                )
+                            }
+                        }
+                    }
+                } else items(available, key = { it.id }) { track ->
                     val checked = track.id in selected
                     val canSelect = checked || selected.size < slotLimit
                     Row(
@@ -223,7 +418,7 @@ fun AddSongsSheet(
                             enabled = canSelect,
                             colors = CheckboxDefaults.colors(
                                 checkedColor = chrome.accent,
-                                checkmarkColor = Color(0xFF0B0F0E),
+                                checkmarkColor = chrome.accentInk,
                                 uncheckedColor = chrome.ink.copy(alpha = 0.4f),
                             ),
                         )

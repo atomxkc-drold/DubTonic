@@ -64,6 +64,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
+import com.dubtonic.app.feature.library.CompactListRow
+import com.dubtonic.app.feature.library.DetailedListRow
+import com.dubtonic.app.feature.library.ListCard
+import com.dubtonic.app.feature.library.ListDetailedCard
+import com.dubtonic.app.feature.library.ListGridTile
+import com.dubtonic.app.feature.library.ListPlayBadge
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
+import com.dubtonic.app.feature.search.SearchHistoryStrip
+import com.dubtonic.app.feature.search.SearchHistoryViewModel
+import kotlinx.coroutines.delay
 import coil3.compose.AsyncImage
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
@@ -88,6 +103,8 @@ fun SmartScreen(
     BackHandler { onBack() }
     val status by viewModel.status.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val historyVm: SearchHistoryViewModel = hiltViewModel()
+    val searchHistory by historyVm.history.collectAsStateWithLifecycle()
     val chrome = LocalChrome.current
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -158,12 +175,34 @@ fun SmartScreen(
                 SearchField(
                     value = state.query,
                     onChange = viewModel::setQuery,
-                    onSubmit = viewModel::submit,
+                    onSubmit = {
+                        viewModel.submit()
+                        historyVm.remember(state.query)
+                    },
                     onVoice = ::listen,
                     listening = listening,
                     focusRequester = focusRequester,
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
+                LaunchedEffect(state.query) {
+                    val q = state.query.trim()
+                    if (q.length >= 2) {
+                        delay(1400)
+                        historyVm.remember(q)
+                    }
+                }
+                if (state.query.isBlank()) {
+                    SearchHistoryStrip(
+                        history = searchHistory,
+                        onPick = { term ->
+                            viewModel.setQuery(term)
+                            viewModel.submit()
+                            historyVm.remember(term)
+                        },
+                        onClear = historyVm::clear,
+                        modifier = Modifier.padding(horizontal = 20.dp).padding(top = 4.dp),
+                    )
+                }
                 if (status.indexing) {
                     Spacer(Modifier.height(10.dp))
                     Column(Modifier.padding(horizontal = 20.dp)) {
@@ -266,6 +305,8 @@ fun SmartScreen(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                     )
                 } else {
+                    val songsLayout = listLayoutFor(AppListCategory.SONGS)
+                    val songsGridColumns = listGridColumnsFor(AppListCategory.SONGS)
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -274,14 +315,23 @@ fun SmartScreen(
                             top = 10.dp,
                             bottom = 24.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(
+                            if (songsLayout == AppListLayout.COMPACT_LIST) 4.dp else 8.dp,
+                        ),
                     ) {
-                        items(state.results, key = { it.track.id }) { result ->
+                        listLayoutItems(
+                            items = state.results,
+                            layout = songsLayout,
+                            gridColumns = songsGridColumns,
+                            itemKey = { result -> result.track.id },
+                        ) { result, rowLayout ->
                             SmartRow(
                                 track = result.track,
                                 art = viewModel.artUri(result.track.coverArtId),
                                 onPlay = { viewModel.play(result.track) },
                                 onMoreLike = { viewModel.moreLike(result.track) },
+                                layout = rowLayout,
+                                gridColumns = songsGridColumns,
                             )
                         }
                     }
@@ -479,13 +529,141 @@ private fun SearchField(
 }
 
 @Composable
+private fun SmartCover(
+    art: android.net.Uri?,
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(14.dp),
+) {
+    val chrome = LocalChrome.current
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(chrome.ink.copy(alpha = 0.08f)),
+    ) {
+        if (art != null) {
+            AsyncImage(
+                model = art,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SmartRow(
     track: Track,
     art: android.net.Uri?,
     onPlay: () -> Unit,
     onMoreLike: () -> Unit,
+    layout: AppListLayout = AppListLayout.PILLS,
+    gridColumns: Int = 2,
 ) {
     val chrome = LocalChrome.current
+    if (layout != AppListLayout.PILLS) {
+        val title = track.title.ifBlank { "Untitled" }
+        val subtitle = listOfNotNull(
+            track.artist.ifBlank { null },
+            track.album.takeIf { it.isNotBlank() },
+        ).joinToString(" · ").ifBlank { null }
+        val detail = listOfNotNull(
+            track.format?.uppercase()?.takeIf { it.isNotBlank() },
+            track.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" },
+        ).joinToString(" · ").ifBlank { null }
+        val moreButton: @Composable () -> Unit = {
+            Icon(
+                PlayerIcons.Sparkle,
+                contentDescription = "More like this",
+                tint = chrome.accent,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clickable(onClick = onMoreLike)
+                    .padding(7.dp),
+            )
+        }
+        when (layout) {
+            AppListLayout.PILLS -> Unit
+            AppListLayout.COMPACT_LIST -> CompactListRow(
+                title = title,
+                subtitle = subtitle,
+                onClick = onPlay,
+                leading = {
+                    SmartCover(
+                        art = art,
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(9.dp),
+                    )
+                },
+                trailing = { moreButton() },
+            )
+            AppListLayout.DETAILED_LIST -> DetailedListRow(
+                title = title,
+                subtitle = subtitle,
+                detail = detail,
+                onClick = onPlay,
+                leading = {
+                    SmartCover(
+                        art = art,
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ListPlayBadge(onPlay = onPlay, size = 30.dp)
+                        moreButton()
+                    }
+                },
+            )
+            AppListLayout.CARDS -> ListCard(
+                title = title,
+                subtitle = subtitle,
+                onClick = onPlay,
+                onPlay = onPlay,
+                art = { modifier ->
+                    SmartCover(
+                        art = art,
+                        modifier = modifier,
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                },
+            )
+            AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+                title = title,
+                subtitle = subtitle,
+                detail = detail,
+                onClick = onPlay,
+                leading = {
+                    SmartCover(
+                        art = art,
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(18.dp),
+                    )
+                },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ListPlayBadge(onPlay = onPlay, size = 34.dp)
+                        moreButton()
+                    }
+                },
+            )
+            AppListLayout.GRID -> ListGridTile(
+                title = title,
+                subtitle = subtitle,
+                onClick = onPlay,
+                onPlay = onPlay,
+                showSubtitle = gridColumns <= 3,
+                art = { modifier ->
+                    SmartCover(
+                        art = art,
+                        modifier = modifier,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                },
+            )
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

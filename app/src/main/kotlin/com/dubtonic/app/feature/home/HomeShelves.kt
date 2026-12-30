@@ -2,6 +2,7 @@ package com.dubtonic.app.feature.home
 
 import com.dubtonic.app.ui.chrome.frostedSurface
 import com.dubtonic.app.ui.chrome.CharcoalGlass
+import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.LocalTitleTransparency
 import com.dubtonic.app.ui.chrome.backgroundAlpha
 import com.dubtonic.app.ui.chrome.PixelGlass
@@ -18,6 +19,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -316,9 +319,10 @@ fun HomeQuickActions(
     } else {
         PixelGlass.copy(alpha = if (enabled) 0.96f else 0.72f)
     }
-    val shuffleInk = if (dark) Color.White.copy(alpha = 0.95f) else Color.Black
+    val chromeInk = LocalChrome.current.ink
+    val shuffleInk = chromeInk.copy(alpha = chromeInk.alpha * 0.95f)
     val pulseFill = if (dark) CharcoalGlass.copy(alpha = 0.86f) else PixelGlass.copy(alpha = 0.96f)
-    val pulseInk = if (dark) Color.White.copy(alpha = 0.92f) else Color.Black
+    val pulseInk = chromeInk.copy(alpha = chromeInk.alpha * 0.92f)
 
     Row(
         modifier = modifier
@@ -328,27 +332,24 @@ fun HomeQuickActions(
     ) {
         QuickActionPill(
             label = stringResource(R.string.soundpulse_shuffle_all),
-            icon = PlayerIcons.Shuffle,
+            iconRes = R.drawable.home_shuffle_3d,
             fill = shuffleFill,
-            iconTint = shuffleInk,
             textColor = shuffleInk,
             enabled = enabled,
             onClick = onShuffleAll,
         )
         QuickActionPill(
             label = stringResource(R.string.soundpulse_open),
-            icon = PlayerIcons.Waveform,
+            iconRes = R.drawable.home_soundpulse_3d,
             fill = pulseFill,
-            iconTint = accent,
             textColor = pulseInk,
             enabled = true,
             onClick = onOpenSoundPulse,
         )
         QuickActionPill(
             label = stringResource(R.string.playlist_maker_open),
-            icon = PlayerIcons.Queue,
+            iconRes = R.drawable.home_playlistmaker_3d,
             fill = pulseFill,
-            iconTint = accent,
             textColor = pulseInk,
             enabled = true,
             onClick = onOpenPlaylistMaker,
@@ -359,9 +360,10 @@ fun HomeQuickActions(
 @Composable
 private fun QuickActionPill(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    iconRes: Int? = null,
     fill: Color,
-    iconTint: Color,
+    iconTint: Color = Color.Unspecified,
     textColor: Color,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -384,12 +386,23 @@ private fun QuickActionPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint.copy(alpha = if (enabled) 1f else 0.5f),
-                modifier = Modifier.size(17.dp),
-            )
+            if (iconRes != null) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .graphicsLayer { alpha = if (enabled) 1f else 0.5f },
+                )
+            } else if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint.copy(alpha = if (enabled) 1f else 0.5f),
+                    modifier = Modifier.size(17.dp),
+                )
+            }
             Text(
                 text = label,
                 color = textColor.copy(
@@ -407,17 +420,17 @@ private fun QuickActionPill(
 
 /** Phone glyph only: the word LOCAL was unreadable on bright covers. */
 @Composable
-private fun LocalFanBadge(modifier: Modifier = Modifier) {
+internal fun LocalFanBadge(modifier: Modifier = Modifier, size: Dp = 24.dp) {
     Box(
         modifier = modifier
-            .size(24.dp)
+            .size(size)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.56f)),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(11.dp)) {
-            val w = size.width
-            val h = size.height
+        Canvas(Modifier.size(size * 0.46f)) {
+            val w = this.size.width
+            val h = this.size.height
             drawRoundRect(
                 color = Color(0xFF7C8CFF),
                 cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
@@ -440,15 +453,15 @@ private fun LocalFanBadge(modifier: Modifier = Modifier) {
 
 /** YouTube Music mark on the same round scrim, for YT albums in the fan. */
 @Composable
-private fun YtFanBadge(modifier: Modifier = Modifier) {
+internal fun YtFanBadge(modifier: Modifier = Modifier, size: Dp = 24.dp) {
     Box(
         modifier = modifier
-            .size(24.dp)
+            .size(size)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.56f)),
         contentAlignment = Alignment.Center,
     ) {
-        YtMusicMark(size = 14.dp)
+        YtMusicMark(size = size * 0.58f)
     }
 }
 
@@ -605,7 +618,7 @@ fun SonicFlowCard(
                     Icon(
                         Icons.Filled.PlayArrow,
                         contentDescription = null,
-                        tint = Color(0xFF0B0F0E),
+                        tint = LocalChrome.current.accentInk,
                         modifier = Modifier.size(22.dp),
                     )
                 }

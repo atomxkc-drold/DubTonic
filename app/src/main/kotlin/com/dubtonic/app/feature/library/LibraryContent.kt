@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,7 +74,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +93,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
 import com.dubtonic.app.feature.hints.hintAnchor
 import com.dubtonic.app.ui.motion.LocalScrollActivity
 import com.dubtonic.app.ui.motion.motionBlurScroll
@@ -181,7 +186,68 @@ internal fun ColumnScope.LocalTracksContent(
         return
     }
 
+    val layout = listLayoutFor(AppListCategory.LOCAL)
+    val gridColumns = listGridColumnsFor(AppListCategory.LOCAL)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val playingIndex = tracks.indexOfFirst { track ->
+        currentTrackId == (track.canonicalId ?: track.uri)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ScrollToPlayingButton(
+            enabled = playingIndex >= 0,
+            onClick = {
+                if (playingIndex >= 0) {
+                    scope.launch {
+                        listState.animateScrollToItem(
+                            listRowIndexFor(playingIndex, layout, gridColumns),
+                        )
+                    }
+                }
+            },
+        )
+    }
+    if (layout != AppListLayout.PILLS) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(
+                if (layout == AppListLayout.COMPACT_LIST) 4.dp else 10.dp,
+            ),
+        ) {
+            listLayoutItems(
+                items = tracks,
+                layout = layout,
+                gridColumns = gridColumns,
+                itemKey = { track -> track.uri },
+            ) { track, itemLayout ->
+                LocalTrackLayoutItem(
+                    track = track,
+                    layout = itemLayout,
+                    playing = currentIsPlaying && currentTrackId ==
+                        (track.canonicalId ?: track.uri),
+                    gridColumns = gridColumns,
+                    onPlay = { onPlay(tracks.indexOf(track)) },
+                    onQueue = { onQueue(track) },
+                    onPlayNext = { onPlayNext(track) },
+                    onFavorite = { onFavorite(track) },
+                    isFavorite = isFavorite(track),
+                    onAddToPlaylist = { onAddToPlaylist(track) },
+                    onHide = { onHide(track) },
+                    onEditMetadata = { onEditMetadata(track) },
+                )
+            }
+        }
+        return
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.weight(1f),
         contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -372,12 +438,32 @@ internal fun ColumnScope.TracksContent(
     onOpenAlbum: (String) -> Unit,
     onOpenSong: (String) -> Unit,
     onAddToPlaylist: (List<String>) -> Unit,
+    category: AppListCategory = AppListCategory.SONGS,
 ) {
+    val layout = listLayoutFor(category)
+    val gridColumns = listGridColumnsFor(category)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val playingIndex = state.tracks.indexOfFirst { item ->
+        item.track.id == state.currentTrackId ||
+            (state.currentTrackId.isNotBlank() &&
+                item.track.canonicalId == state.currentTrackId)
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         TracksToolbar(
             sort = state.trackSort,
             onSortChanged = { onIntent(LibraryIntent.TrackSortChanged(it)) },
             onShuffle = { onIntent(LibraryIntent.ShuffleAll) },
+            targetEnabled = playingIndex >= 0,
+            onScrollToPlaying = {
+                if (playingIndex >= 0) {
+                    scope.launch {
+                        listState.animateScrollToItem(
+                            listRowIndexFor(playingIndex, layout, gridColumns),
+                        )
+                    }
+                }
+            },
         )
         Spacer(Modifier.height(10.dp))
     }
@@ -393,16 +479,23 @@ internal fun ColumnScope.TracksContent(
         )
     } else {
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(
+                if (layout == AppListLayout.COMPACT_LIST) 4.dp else 10.dp,
+            ),
         ) {
-            itemsIndexed(
+            listLayoutItems(
                 items = state.tracks,
-                key = { _, item -> item.track.id },
-            ) { index, item ->
-                TrackPill(
+                layout = layout,
+                gridColumns = gridColumns,
+                itemKey = { item -> item.track.id },
+            ) { item, itemLayout ->
+                val index = state.tracks.indexOf(item)
+                TrackLayoutItem(
                     item = item,
+                    layout = itemLayout,
                     motion = motion,
                     colorFor = colorFor,
                     swipeToQueue = swipeToQueue,
@@ -448,6 +541,7 @@ internal fun ColumnScope.TracksContent(
                             ),
                         )
                     },
+                    gridColumns = gridColumns,
                 )
             }
         }
@@ -462,6 +556,13 @@ internal fun ColumnScope.AlbumsContent(
     onIntent: (LibraryIntent) -> Unit,
     onOpenAlbum: (String) -> Unit,
 ) {
+    val layout = listLayoutFor(AppListCategory.ALBUMS)
+    val gridColumns = listGridColumnsFor(AppListCategory.ALBUMS)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val playingIndex = state.albums.indexOfFirst { item ->
+        item.album.id == state.currentAlbumId
+    }
     if (state.albums.isEmpty()) {
         EmptyState(
             query = state.query,
@@ -472,22 +573,62 @@ internal fun ColumnScope.AlbumsContent(
                 .weight(1f),
         )
     } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.weight(1f))
+            ScrollToPlayingButton(
+                enabled = playingIndex >= 0,
+                onClick = {
+                    if (playingIndex >= 0) {
+                        scope.launch {
+                            listState.animateScrollToItem(
+                                listRowIndexFor(playingIndex, layout, gridColumns),
+                            )
+                        }
+                    }
+                },
+            )
+            Spacer(Modifier.width(8.dp))
+            FilledIconButton(
+                onClick = { onIntent(LibraryIntent.ShuffleAlbums) },
+                modifier = Modifier.size(40.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = PillBase,
+                    contentColor = InkText,
+                ),
+            ) {
+                Icon(
+                    imageVector = PlayerIcons.Shuffle,
+                    contentDescription = "Shuffle albums",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(
+                if (layout == AppListLayout.COMPACT_LIST) 4.dp else 10.dp,
+            ),
         ) {
-            items(
+            listLayoutItems(
                 items = state.albums,
-                key = { it.album.id },
-            ) { item ->
-                AlbumPill(
+                layout = layout,
+                gridColumns = gridColumns,
+                itemKey = { item -> item.album.id },
+            ) { item, itemLayout ->
+                AlbumLayoutItem(
                     item = item,
+                    layout = itemLayout,
                     motion = motion,
                     colorFor = colorFor,
                     onPlay = { onIntent(LibraryIntent.PlayAlbum(item.album.id)) },
                     onClick = { onOpenAlbum(item.album.id) },
                     playing = state.currentIsPlaying && state.currentAlbumId == item.album.id,
+                    gridColumns = gridColumns,
                 )
             }
         }
@@ -502,6 +643,13 @@ internal fun ColumnScope.ArtistsContent(
     onIntent: (LibraryIntent) -> Unit,
     onOpenArtist: (String) -> Unit,
 ) {
+    val layout = listLayoutFor(AppListCategory.ARTISTS)
+    val gridColumns = listGridColumnsFor(AppListCategory.ARTISTS)
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val playingIndex = state.artists.indexOfFirst { item ->
+        item.artist.id == state.currentArtistId
+    }
     if (state.artists.isEmpty()) {
         EmptyState(
             query = state.query,
@@ -512,23 +660,63 @@ internal fun ColumnScope.ArtistsContent(
                 .weight(1f),
         )
     } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.weight(1f))
+            ScrollToPlayingButton(
+                enabled = playingIndex >= 0,
+                onClick = {
+                    if (playingIndex >= 0) {
+                        scope.launch {
+                            listState.animateScrollToItem(
+                                listRowIndexFor(playingIndex, layout, gridColumns),
+                            )
+                        }
+                    }
+                },
+            )
+            Spacer(Modifier.width(8.dp))
+            FilledIconButton(
+                onClick = { onIntent(LibraryIntent.ShuffleArtists) },
+                modifier = Modifier.size(40.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = PillBase,
+                    contentColor = InkText,
+                ),
+            ) {
+                Icon(
+                    imageVector = PlayerIcons.Shuffle,
+                    contentDescription = "Shuffle artists",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(
+                if (layout == AppListLayout.COMPACT_LIST) 4.dp else 10.dp,
+            ),
         ) {
-            items(
+            listLayoutItems(
                 items = state.artists,
-                key = { it.artist.id },
-            ) { item ->
-                ArtistPill(
+                layout = layout,
+                gridColumns = gridColumns,
+                itemKey = { item -> item.artist.id },
+            ) { item, itemLayout ->
+                ArtistLayoutItem(
                     item = item,
+                    layout = itemLayout,
                     motion = motion,
                     colorFor = colorFor,
                     onPlay = { onIntent(LibraryIntent.PlayArtist(item.artist.id)) },
                     onClick = { onOpenArtist(item.artist.id) },
                     isSyncing = state.isSyncing,
                     playing = state.currentIsPlaying && state.currentArtistId == item.artist.id,
+                    gridColumns = gridColumns,
                 )
             }
         }
@@ -543,6 +731,8 @@ internal fun ColumnScope.PlaylistsContent(
     onOpenPlaylist: (String) -> Unit,
     onCreatePlaylist: () -> Unit,
 ) {
+    val layout = listLayoutFor(AppListCategory.PLAYLISTS)
+    val gridColumns = listGridColumnsFor(AppListCategory.PLAYLISTS)
     if (state.playlists.isEmpty()) {
         EmptyState(
             query = state.query,
@@ -556,17 +746,23 @@ internal fun ColumnScope.PlaylistsContent(
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(
+                if (layout == AppListLayout.COMPACT_LIST) 4.dp else 10.dp,
+            ),
         ) {
-            items(
+            listLayoutItems(
                 items = state.playlists,
-                key = { it.playlist.id },
-            ) { item ->
-                PlaylistPill(
+                layout = layout,
+                gridColumns = gridColumns,
+                itemKey = { item -> item.playlist.id },
+            ) { item, itemLayout ->
+                PlaylistLayoutItem(
                     item = item,
+                    layout = itemLayout,
                     motion = motion,
                     onOpen = { onOpenPlaylist(item.playlist.id) },
                     onPlay = { onIntent(LibraryIntent.PlayPlaylist(item.playlist.id)) },
+                    gridColumns = gridColumns,
                 )
             }
         }
@@ -586,6 +782,8 @@ internal fun TracksToolbar(
     sort: TrackSort,
     onSortChanged: (TrackSort) -> Unit,
     onShuffle: () -> Unit,
+    targetEnabled: Boolean = false,
+    onScrollToPlaying: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -645,6 +843,13 @@ internal fun TracksToolbar(
 
         Spacer(Modifier.weight(1f))
 
+        if (onScrollToPlaying != null) {
+            ScrollToPlayingButton(
+                enabled = targetEnabled,
+                onClick = onScrollToPlaying,
+            )
+            Spacer(Modifier.width(8.dp))
+        }
         FilledIconButton(
             onClick = onShuffle,
             modifier = Modifier.size(40.dp),
@@ -714,12 +919,14 @@ internal fun Header(
     onOpenSettings: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
+    onSecret: (() -> String?)? = null,
 ) {
     ChromeTopBar(
         title = "Library",
         kicker = subtitle,
         onBack = onBack,
         onSettings = onOpenSettings,
+        onSecret = onSecret,
         username = username,
         modifier = modifier,
         action = {

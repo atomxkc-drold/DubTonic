@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.LocalPlayingArtwork
 import com.dubtonic.app.ui.chrome.LocalPillTransparency
 import com.dubtonic.app.ui.chrome.backgroundAlpha
@@ -181,7 +182,7 @@ private fun FilterChip(
         }
         Text(
             text = label,
-            color = if (art != null) Color.White else if (selected) Color(0xFF0B0F0E) else muted,
+            color = if (art != null) Color.White else if (selected) LocalChrome.current.accentInk else muted,
             fontSize = 9.sp,
             lineHeight = 10.sp,
             fontFamily = FontFamily.Monospace,

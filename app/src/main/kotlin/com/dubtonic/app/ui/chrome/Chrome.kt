@@ -34,8 +34,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +75,10 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -83,10 +90,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.dubtonic.app.R
+import com.dubtonic.app.ui.theme.FavoriteGold
 import com.dubtonic.app.ui.theme.PillShape
 import com.dubtonic.app.ui.icons.PlayerIcons
 import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Colour identity shared by Settings and Library so they sit with the home wall. */
 data class ChromePalette(
@@ -98,7 +124,7 @@ data class ChromePalette(
     val dark: Boolean,
 )
 
-private val DarkChrome = ChromePalette(
+internal val DarkChrome = ChromePalette(
     ink = Color(0xFFF3F5E7),
     muted = Color(0xFFAEB6A4),
     base = Color(0xFF141519),
@@ -107,7 +133,7 @@ private val DarkChrome = ChromePalette(
     dark = true,
 )
 
-private val LightChrome = ChromePalette(
+internal val LightChrome = ChromePalette(
     ink = Color(0xFF000000),
     muted = Color(0xFF5F6368),
     base = Color(0xFFE4E5E8),
@@ -116,7 +142,12 @@ private val LightChrome = ChromePalette(
     dark = false,
 )
 
+internal fun mattePalette(dark: Boolean): ChromePalette = if (dark) DarkChrome else LightChrome
+
 val LocalChrome = staticCompositionLocalOf { DarkChrome }
+
+/** Resolved built-in theme spec, or null when the original Matte Frost look is active. */
+val LocalBuiltInTheme = staticCompositionLocalOf<BuiltInThemeSpec?> { null }
 
 /** App theme preference: SYSTEM (automatic), LIGHT or DARK. */
 val LocalThemeMode = staticCompositionLocalOf { "SYSTEM" }
@@ -180,8 +211,11 @@ fun lightCanvas(): Color = lerp(
 /** Global multiplier for elevation shadows. */
 val LocalShadowScale = staticCompositionLocalOf { 1f }
 
-/** User-picked shadow tint; null keeps the neutral diffused black. */
+/** User-picked or theme shadow tint; null keeps the neutral diffused black. */
 val LocalShadowTint = staticCompositionLocalOf<Color?> { null }
+
+/** Base alpha of the diffused shadow halo; built-in themes tune their own depth. */
+val LocalShadowStrength = staticCompositionLocalOf { 0.20f }
 
 /**
  * Shared elevation for every surface that floats over the ambient wash.
@@ -208,7 +242,7 @@ fun Modifier.matteShadow(
     val strength = if (color != null) {
         (color.alpha * 0.55f).coerceIn(0.06f, 1f)
     } else {
-        0.20f
+        LocalShadowStrength.current
     }
     // Pulse: one shared beat value, read from the draw phase so a kick only redraws halos.
     val pulse = LocalPulseSignal.current
@@ -526,6 +560,8 @@ fun ChromeTheme(
     titleTransparency: Float = 0f,
     subtitleTransparency: Float = 0f,
     lightBackgroundWhite: Float = 0f,
+    builtInTheme: com.dubtonic.app.domain.settings.BuiltInTheme =
+        com.dubtonic.app.domain.settings.BuiltInTheme.MATTE_FROST,
     content: @Composable () -> Unit,
 ) {
     val dark = when (LocalThemeMode.current.uppercase()) {
@@ -533,16 +569,19 @@ fun ChromeTheme(
         "DARK" -> true
         else -> isSystemInDarkTheme()
     }
-    val base = if (dark) DarkChrome else LightChrome
+    // Fixed-appearance built-in themes only apply on their own side of light/dark; if the
+    // mode and theme ever disagree, the adaptive Matte Frost palette steps in.
+    val spec = BuiltInThemes.fixed(builtInTheme)?.takeIf { it.dark == dark }
+    val base = spec?.chrome ?: if (dark) DarkChrome else LightChrome
     val titleFade = 1f - titleTransparency.coerceIn(0f, 0.9f)
     val subtitleFade = 1f - subtitleTransparency.coerceIn(0f, 0.9f)
     val palette = base.copy(
         // Keep palette.base in step with the canvas every screen paints, so pills, sheets
         // and menu surfaces composite their contrast over the real background.
-        base = if (dark) {
-            base.base
-        } else {
-            lerp(base.base, Color.White, lightBackgroundWhite.coerceIn(0f, 1f))
+        base = when {
+            spec != null -> base.base
+            dark -> base.base
+            else -> lerp(base.base, Color.White, lightBackgroundWhite.coerceIn(0f, 1f))
         },
         ink = base.ink.copy(alpha = base.ink.alpha * titleFade),
         muted = base.muted.copy(alpha = base.muted.alpha * subtitleFade),
@@ -550,7 +589,10 @@ fun ChromeTheme(
     CompositionLocalProvider(
         LocalChrome provides palette,
         LocalDarkTheme provides dark,
+        LocalBuiltInTheme provides spec,
         LocalTintIntensity provides tintIntensity.coerceIn(0f, 1f),
+        LocalShadowTint provides (spec?.shadowTint),
+        LocalShadowStrength provides (spec?.shadowStrength ?: 0.20f),
         content = content,
     )
 }
@@ -632,20 +674,31 @@ fun GlossBackground(
     dark: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    // Built-in themes repaint the same gloss wall in their own canvas colour (warm paper,
+    // warm ink, pure white) without changing the gradient structure.
+    val canvas = LocalBuiltInTheme.current?.chrome?.base
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
                 val w = size.width.coerceAtLeast(1f)
                 val h = size.height.coerceAtLeast(1f)
-                val base = if (dark) {
-                    Brush.verticalGradient(
+                val base = when {
+                    canvas != null -> Brush.verticalGradient(
+                        colors = listOf(
+                            lerp(canvas, Color.White, if (dark) 0.05f else 0.10f),
+                            canvas,
+                            lerp(canvas, Color.Black, if (dark) 0.20f else 0.06f),
+                        ),
+                        startY = 0f,
+                        endY = h,
+                    )
+                    dark -> Brush.verticalGradient(
                         colors = listOf(Color(0xFF09090B), Color(0xFF000000), Color(0xFF07080A)),
                         startY = 0f,
                         endY = h,
                     )
-                } else {
-                    Brush.verticalGradient(
+                    else -> Brush.verticalGradient(
                         colors = listOf(Color.White, Color(0xFFFAFBFC), Color(0xFFF1F2F5)),
                         startY = 0f,
                         endY = h,
@@ -653,7 +706,13 @@ fun GlossBackground(
                 }
                 val topGlow = Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (dark) 0.10f else 0.85f),
+                        Color.White.copy(
+                            alpha = when {
+                                canvas != null -> if (dark) 0.05f else 0.28f
+                                dark -> 0.10f
+                                else -> 0.85f
+                            },
+                        ),
                         Color.Transparent,
                     ),
                     center = Offset(w * 0.26f, h * 0.02f),
@@ -662,17 +721,32 @@ fun GlossBackground(
                 val sheen = Brush.linearGradient(
                     colors = listOf(
                         Color.Transparent,
-                        Color.White.copy(alpha = if (dark) 0.055f else 0.55f),
+                        Color.White.copy(
+                            alpha = when {
+                                canvas != null -> if (dark) 0.03f else 0.20f
+                                dark -> 0.055f
+                                else -> 0.55f
+                            },
+                        ),
                         Color.Transparent,
                     ),
                     start = Offset(0f, h * 0.10f),
                     end = Offset(w, h * 0.62f),
                 )
+                val bottomColor = when {
+                    canvas != null -> lerp(canvas, Color.Black, if (dark) 0.35f else 0.12f)
+                    dark -> Color.Black
+                    else -> Color(0xFFDDE0E6)
+                }
                 val bottom = Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        (if (dark) Color.Black else Color(0xFFDDE0E6)).copy(
-                            alpha = if (dark) 0.55f else 0.45f,
+                        bottomColor.copy(
+                            alpha = when {
+                                canvas != null -> if (dark) 0.45f else 0.30f
+                                dark -> 0.55f
+                                else -> 0.45f
+                            },
                         ),
                     ),
                     startY = h * 0.62f,
@@ -909,6 +983,7 @@ fun ChromeTopBar(
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onSettings: (() -> Unit)? = null,
+    onSecret: (() -> String?)? = null,
     username: String? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
@@ -964,13 +1039,10 @@ fun ChromeTopBar(
             )
         }
         if (onSettings != null) {
-            IconButton(onClick = onSettings) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = "Settings",
-                    tint = chrome.ink.copy(alpha = 0.75f),
-                )
-            }
+            SettingsGearButton(
+                onClick = onSettings,
+                onSecret = onSecret,
+            )
         }
         action?.invoke()
     }
@@ -1033,6 +1105,107 @@ fun ChromeChip(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
+    }
+}
+
+/**
+ * Single-choice settings control. The closed state keeps the same frosted pill as
+ * [ChromeChip] but shows the current choice and a chevron; tapping opens the matte popup
+ * menu instead of wrapping a row of pills across the panel.
+ */
+@Composable
+fun <T> ChromeDropdown(
+    selected: T,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentDescription: String? = null,
+) {
+    val chrome = LocalChrome.current
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second
+        ?: options.firstOrNull()?.second.orEmpty()
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(PillShape)
+                .pillBlur()
+                .background(
+                    (if (chrome.dark) {
+                        chrome.ink.copy(alpha = 0.07f)
+                    } else {
+                        PixelGlass
+                    }).pillOpacity(LocalPillTransparency.current),
+                )
+                .then(
+                    if (contentDescription != null) {
+                        Modifier.semantics { this.contentDescription = contentDescription }
+                    } else {
+                        Modifier
+                    },
+                )
+                .clickable(enabled = enabled) { expanded = true }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = selectedLabel,
+                color = if (enabled) chrome.ink else chrome.muted,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                tint = if (enabled) chrome.ink.copy(alpha = 0.7f) else chrome.muted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = chrome.ink
+                .copy(alpha = if (chrome.dark) 0.16f else 0.10f)
+                .compositeOver(chrome.base),
+            shape = RoundedCornerShape(20.dp),
+        ) {
+            options.forEach { (value, label) ->
+                val active = value == selected
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            color = if (active) chrome.accent else chrome.ink,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    trailingIcon = if (active) {
+                        {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(value)
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -1176,6 +1349,7 @@ private fun Modifier.hintAnchorIf(id: String?): Modifier =
 fun BrandHeader(
     modifier: Modifier = Modifier,
     onSettings: (() -> Unit)? = null,
+    onSecret: (() -> String?)? = null,
     settingsHintAnchor: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -1198,22 +1372,136 @@ fun BrandHeader(
             Spacer(Modifier.width(8.dp))
         }
         if (onSettings != null) {
+            SettingsGearButton(
+                onClick = onSettings,
+                onSecret = onSecret,
+                modifier = Modifier.hintAnchorIf(settingsHintAnchor),
+            )
+        }
+    }
+}
+
+/**
+ * Settings gear shared by the Home brand header and the inner-page top bars.
+ *
+ * It spins once on entry, twirls now and then while idle, and winds up while a finger
+ * rests on it. Holding it for five seconds fires the secret "Lucky dip" — a fast
+ * three-turn spin with a gold halo, a haptic kick and a shuffled set of liked songs.
+ */
+@Composable
+private fun SettingsGearButton(
+    onClick: () -> Unit,
+    onSecret: (() -> String?)?,
+    modifier: Modifier = Modifier,
+) {
+    val chrome = LocalChrome.current
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnSecret by rememberUpdatedState(onSecret)
+
+    var pressing by remember { mutableStateOf(false) }
+    val spin = remember { Animatable(0f) }
+    val idle = remember { Animatable(0f) }
+    val burst = remember { Animatable(0f) }
+
+    // A twin twirl on entry, then the odd idle spin so the gear feels like it belongs here.
+    LaunchedEffect(Unit) {
+        delay(450)
+        idle.animateTo(720f, tween(1300, easing = FastOutSlowInEasing))
+        idle.snapTo(0f)
+        while (true) {
+            delay(14_000L + kotlin.random.Random.nextLong(0, 14_000))
+            idle.animateTo(360f, tween(1100, easing = LinearEasing))
+            idle.snapTo(0f)
+        }
+    }
+
+    // While held, the gear winds up like a spring.
+    LaunchedEffect(pressing) {
+        if (pressing) {
+            while (true) {
+                spin.animateTo(spin.value + 360f, tween(900, easing = LinearEasing))
+            }
+        } else {
+            spin.snapTo(0f)
+        }
+    }
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressing) 0.92f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "settingsGearScale",
+    )
+    val pulse = when {
+        burst.value <= 0f -> 0f
+        burst.value < 0.25f -> burst.value / 0.25f
+        else -> ((1f - burst.value) / 0.75f).coerceIn(0f, 1f)
+    }
+    val tint = lerp(chrome.ink, FavoriteGold, pulse * 0.95f)
+
+    Box(modifier = modifier.size(44.dp), contentAlignment = Alignment.Center) {
+        if (burst.value > 0f) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(chrome.ink.copy(alpha = 0.08f))
-                    .clickable(onClick = onSettings)
-                    .hintAnchorIf(settingsHintAnchor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = "Settings",
-                    tint = chrome.ink,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+                    .graphicsLayer {
+                        val s = 1f + burst.value * 0.85f
+                        scaleX = s
+                        scaleY = s
+                        alpha = (1f - burst.value).coerceIn(0f, 1f)
+                    }
+                    .border(2.dp, FavoriteGold, CircleShape),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .graphicsLayer {
+                    scaleX = pressScale * (1f + 0.08f * pulse)
+                    scaleY = pressScale * (1f + 0.08f * pulse)
+                }
+                .clip(CircleShape)
+                .background(chrome.ink.copy(alpha = if (pressing) 0.16f else 0.08f))
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            pressing = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val released = withTimeoutOrNull(5000) { tryAwaitRelease() }
+                            pressing = false
+                            if (released == null) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val message = currentOnSecret?.invoke()
+                                if (message != null) {
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                }
+                                scope.launch {
+                                    burst.snapTo(0f)
+                                    burst.animateTo(1f, tween(950, easing = FastOutSlowInEasing))
+                                    burst.snapTo(0f)
+                                }
+                            }
+                        },
+                        onTap = { currentOnClick() },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.Settings,
+                contentDescription = "Settings",
+                tint = tint,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer {
+                        rotationZ = spin.value + idle.value + burst.value * 1080f
+                    },
+            )
         }
     }
 }

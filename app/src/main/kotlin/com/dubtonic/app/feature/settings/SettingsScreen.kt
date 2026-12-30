@@ -33,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.border
@@ -58,6 +60,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,10 +83,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -91,6 +96,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -102,6 +108,9 @@ import com.dubtonic.app.R
 import com.dubtonic.app.data.local.LocalLibraryState
 import com.dubtonic.app.core.model.ServerHealthGrade
 import com.dubtonic.app.domain.settings.AlbumColorMode
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
+import com.dubtonic.app.domain.settings.BuiltInTheme
 import com.dubtonic.app.domain.settings.ThemePreset
 import com.dubtonic.app.domain.settings.AudioCodec
 import com.dubtonic.app.domain.settings.MetadataProvider
@@ -110,8 +119,13 @@ import com.dubtonic.app.domain.settings.SettingsSectionKeys
 import com.dubtonic.app.domain.stream.StreamPlatform
 import com.dubtonic.app.domain.settings.TimeMachineMotion
 import com.dubtonic.app.ui.chrome.BrandMark
+import com.dubtonic.app.ui.chrome.BuiltInThemeSpec
+import com.dubtonic.app.ui.chrome.BuiltInThemes
+import com.dubtonic.app.ui.chrome.LocalDarkTheme
+import com.dubtonic.app.ui.chrome.mattePalette
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.ChromeChip
+import com.dubtonic.app.ui.chrome.ChromeDropdown
 import com.dubtonic.app.ui.chrome.ChromeTextField
 import com.dubtonic.app.feature.hints.hintAnchor
 import com.dubtonic.app.ui.chrome.ChromePanel
@@ -176,6 +190,8 @@ fun SettingsScreen(
     var showStreamLinkDialog by remember { mutableStateOf(false) }
     var editingStreamLink by remember { mutableStateOf<CustomStreamLink?>(null) }
     var pendingDeviceImageKey by remember { mutableStateOf<String?>(null) }
+    var lightThemesOpen by rememberSaveable { mutableStateOf(false) }
+    var darkThemesOpen by rememberSaveable { mutableStateOf(false) }
     val deviceImagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
@@ -382,35 +398,73 @@ fun SettingsScreen(
                 }
                 if (isOpen(SettingsSectionKeys.APPEARANCE)) {
                     item {
-                    ChromePanel {
+                        ChromePanel {
+                            Text(
+                                text = "BUILT-IN THEMES",
+                                color = chrome.muted,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Text(
+                                text = "Recolors the app and its shadows. Layout, shapes and motion stay exactly the same.",
+                                color = chrome.muted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            BuiltInThemeRow(
+                                name = "Matte Frost",
+                                tagline = "The original adaptive gloss glass in light and dark.",
+                                swatches = mattePalette(LocalDarkTheme.current).let { p ->
+                                    listOf(p.base, p.accent, p.ink, p.muted)
+                                },
+                                selected = settings.ui.builtInTheme == BuiltInTheme.MATTE_FROST,
+                                onClick = {
+                                    viewModel.applyBuiltInTheme(BuiltInTheme.MATTE_FROST)
+                                },
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            ThemeGroupSection(
+                                title = stringResource(R.string.settings_light_themes),
+                                specs = BuiltInThemes.All.filter { !it.dark },
+                                selectedTheme = settings.ui.builtInTheme,
+                                expanded = lightThemesOpen,
+                                onToggle = { lightThemesOpen = !lightThemesOpen },
+                                onSelect = viewModel::applyBuiltInTheme,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            ThemeGroupSection(
+                                title = stringResource(R.string.settings_dark_themes),
+                                specs = BuiltInThemes.All.filter { it.dark },
+                                selectedTheme = settings.ui.builtInTheme,
+                                expanded = darkThemesOpen,
+                                onToggle = { darkThemesOpen = !darkThemesOpen },
+                                onSelect = viewModel::applyBuiltInTheme,
+                            )
+                        }
+                    }
+                    item {
+                        ChromePanel {
+                            SettingsPanelLabel(stringResource(R.string.settings_group_library_identity))
+                            Spacer(Modifier.height(6.dp))
                             LibraryIdentitySettings(settings = settings, viewModel = viewModel)
                             Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "ALBUM COLOR",
-                            color = chrome.muted,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
+                            SettingsPanelLabel(
+                                "ALBUM COLOR",
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        ChromeDropdown(
+                            selected = settings.ui.albumColorMode,
+                            options = listOf(
                                 AlbumColorMode.MUTED to "Muted",
                                 AlbumColorMode.VIBRANT to "Vibrant",
                                 AlbumColorMode.MONOCHROME to "Monochrome",
-                            ).forEach { (mode, label) ->
-                                ChromeChip(
-                                    label = label,
-                                    selected = settings.ui.albumColorMode == mode,
-                                    onClick = { viewModel.setAlbumColorMode(mode) },
-                                )
-                            }
-                        }
+                            ),
+                            onSelect = viewModel::setAlbumColorMode,
+                            contentDescription = "Album color",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                        )
                         SwitchRow(
                             title = "Blurred album art background",
                             checked = settings.ui.albumArtBackground,
@@ -425,6 +479,12 @@ fun SettingsScreen(
                             onChange = viewModel::setBlur,
                             valueFormatter = { "${it.toInt()} dp" },
                         )
+                    }
+                }
+                    item {
+                        ChromePanel {
+                            SettingsPanelLabel(stringResource(R.string.settings_group_shadows_pulse))
+                            Spacer(Modifier.height(6.dp))
                         SwitchRow(
                             title = "Device battery outline",
                             checked = settings.ui.showBatteryOutline,
@@ -505,12 +565,20 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                    }
+                }
+                    item {
+                        ChromePanel {
+                            SettingsPanelLabel(
+                                stringResource(R.string.settings_group_light_transparency_scale),
+                            )
+                            Spacer(Modifier.height(6.dp))
                         Text(
                             text = "LIGHT THEME",
                             color = chrome.muted,
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                            modifier = Modifier.padding(bottom = 4.dp),
                         )
                         SliderRow(
                             title = "Background white",
@@ -580,6 +648,12 @@ fun SettingsScreen(
                             checked = settings.ui.reducedMotion,
                             onCheckedChange = viewModel::setReducedMotion,
                         )
+                    }
+                }
+                    item {
+                        ChromePanel {
+                            SettingsPanelLabel(stringResource(R.string.settings_group_ambient_motion))
+                            Spacer(Modifier.height(6.dp))
                         SliderRow(
                             title = "Tint intensity",
                             value = settings.ui.tintIntensity,
@@ -612,21 +686,16 @@ fun SettingsScreen(
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
                         )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
+                        ChromeDropdown(
+                            selected = settings.ui.timeMachineMotion,
+                            options = listOf(
                                 TimeMachineMotion.ORBIT to "Orbit",
                                 TimeMachineMotion.OFF to "Off",
-                            ).forEach { (mode, label) ->
-                                ChromeChip(
-                                    label = label,
-                                    selected = settings.ui.timeMachineMotion == mode,
-                                    onClick = { viewModel.setTimeMachineMotion(mode) },
-                                )
-                            }
-                        }
+                            ),
+                            onSelect = viewModel::setTimeMachineMotion,
+                            contentDescription = "Music dial art",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Text(
                             text = stringResource(R.string.settings_scroll_blur).uppercase(),
                             color = chrome.muted,
@@ -634,22 +703,17 @@ fun SettingsScreen(
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
                         )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
+                        ChromeDropdown(
+                            selected = settings.ui.scrollBlurMode,
+                            options = listOf(
                                 ScrollBlurMode.OFF to stringResource(R.string.settings_scroll_blur_off),
                                 ScrollBlurMode.MOTION to stringResource(R.string.settings_scroll_blur_motion),
                                 ScrollBlurMode.STICKY to stringResource(R.string.settings_scroll_blur_sticky),
-                            ).forEach { (mode, label) ->
-                                ChromeChip(
-                                    label = label,
-                                    selected = settings.ui.scrollBlurMode == mode,
-                                    onClick = { viewModel.setScrollBlurMode(mode) },
-                                )
-                            }
-                        }
+                            ),
+                            onSelect = viewModel::setScrollBlurMode,
+                            contentDescription = "Scroll blur",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Text(
                             text = stringResource(R.string.settings_scroll_blur_hint),
                             style = MaterialTheme.typography.bodySmall,
@@ -816,6 +880,90 @@ fun SettingsScreen(
                 item {
                     SettingsSectionHeader(
                         index = "04",
+                        title = "LISTS",
+                        hint = "LAYOUTS",
+                        hintColor = chrome.muted,
+                        motion = motion,
+                        expanded = isOpen(SettingsSectionKeys.LISTS),
+                        onToggle = { viewModel.toggleSettingsSection(SettingsSectionKeys.LISTS) },
+                    )
+                }
+                if (isOpen(SettingsSectionKeys.LISTS)) {
+                    item {
+                        ChromePanel {
+                            Text(
+                                text = "Every list outside Home",
+                                color = chrome.muted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = "Pick how songs, artists, albums, playlists, local files/downloads and mixes are drawn. Pills is the default.",
+                                color = chrome.muted,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+                            )
+                            AppListCategory.All.forEach { category ->
+                                val selectedLayout =
+                                    settings.ui.listLayouts.layoutFor(category)
+                                Column(Modifier.padding(vertical = 7.dp)) {
+                                    Text(
+                                        text = category.label.uppercase(),
+                                        color = chrome.ink,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(bottom = 6.dp),
+                                    )
+                                    ChromeDropdown(
+                                        selected = selectedLayout,
+                                        options = AppListLayout.All.map { it to it.label },
+                                        onSelect = { option ->
+                                            viewModel.setListLayout(category, option)
+                                        },
+                                        contentDescription = "${category.label} layout",
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    if (selectedLayout == AppListLayout.GRID) {
+                                        val gridColumns =
+                                            settings.ui.listLayouts.gridColumnsFor(category)
+                                        Row(
+                                            modifier = Modifier.padding(top = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = "GRID SIZE",
+                                                color = chrome.muted,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                            )
+                                            ChromeDropdown(
+                                                selected = gridColumns,
+                                                options = listOf(
+                                                    2 to "2×2",
+                                                    3 to "3×3",
+                                                    4 to "4×4",
+                                                ),
+                                                onSelect = { columns ->
+                                                    viewModel.setListGridColumns(
+                                                        category,
+                                                        columns,
+                                                    )
+                                                },
+                                                contentDescription = "${category.label} grid size",
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    SettingsSectionHeader(
+                        index = "05",
                         title = "PLAYBACK",
                         hint = "BUFFERING",
                         hintColor = chrome.muted,
@@ -897,23 +1045,18 @@ fun SettingsScreen(
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
                         )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
+                        ChromeDropdown(
+                            selected = settings.ui.swipeRightAction,
+                            options = listOf(
                                 com.dubtonic.app.domain.settings.SwipeRightAction.QUEUE to
                                     "Add to queue",
                                 com.dubtonic.app.domain.settings.SwipeRightAction.PLAY_NEXT to
                                     "Play next",
-                            ).forEach { (action, label) ->
-                                ChromeChip(
-                                    label = label,
-                                    selected = settings.ui.swipeRightAction == action,
-                                    onClick = { viewModel.setSwipeRightAction(action) },
-                                )
-                            }
-                        }
+                            ),
+                            onSelect = viewModel::setSwipeRightAction,
+                            contentDescription = "Swipe right action",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Text(
                             text = "Applies to every song list: the right swipe runs the chosen " +
                                 "queue action.",
@@ -934,7 +1077,7 @@ fun SettingsScreen(
 
                 item {
                     SettingsSectionHeader(
-                        index = "05",
+                        index = "06",
                         title = "AUDIO",
                         hint = "DSP",
                         hintColor = chrome.muted,
@@ -952,25 +1095,20 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setReplayGainEnabled,
                         )
                         if (settings.playback.replayGain.enabled) {
-                            Row(
-                                modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                listOf(
+                            ChromeDropdown(
+                                selected = settings.playback.replayGain.mode,
+                                options = listOf(
                                     com.dubtonic.app.domain.settings.ReplayGainMode.TRACK to
                                         "Track",
                                     com.dubtonic.app.domain.settings.ReplayGainMode.ALBUM to
                                         "Album",
-                                ).forEach { (mode, label) ->
-                                    ChromeChip(
-                                        label = label,
-                                        selected = settings.playback.replayGain.mode == mode,
-                                        onClick = { viewModel.setReplayGainMode(mode) },
-                                    )
-                                }
-                            }
+                                ),
+                                onSelect = viewModel::setReplayGainMode,
+                                contentDescription = "ReplayGain mode",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                            )
                             SliderRow(
                                 title = "ReplayGain preamp",
                                 value = settings.playback.replayGain.preampDb,
@@ -1063,7 +1201,7 @@ fun SettingsScreen(
 
                 item {
                     SettingsSectionHeader(
-                        index = "06",
+                        index = "07",
                         title = "LIBRARY AND CACHE",
                         hint = "${settings.library.syncIntervalMinutes} MIN",
                         hintColor = chrome.muted,
@@ -1109,29 +1247,29 @@ fun SettingsScreen(
                                 fontFamily = FontFamily.Monospace,
                                 modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
                             )
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                listOf(
+                            ChromeDropdown(
+                                selected = settings.artwork.metadataProvider,
+                                options = listOf(
                                     MetadataProvider.AUDIODB to "TheAudioDB",
                                     MetadataProvider.MUSICBRAINZ to "MusicBrainz",
                                     MetadataProvider.LASTFM to "Last.fm",
-                                ).forEach { (provider, label) ->
-                                    ChromeChip(
-                                        label = label,
-                                        selected = settings.artwork.metadataProvider == provider,
-                                        onClick = { viewModel.setMetadataProvider(provider) },
-                                        onLongClick = {
-                                            credentialTarget = when (provider) {
-                                                MetadataProvider.AUDIODB -> CredentialTarget.AUDIODB
-                                                MetadataProvider.LASTFM -> CredentialTarget.LASTFM
-                                                // MusicBrainz is keyless; its chip opens no sheet.
-                                                MetadataProvider.MUSICBRAINZ -> null
-                                            }
-                                        },
-                                    )
-                                }
+                                ),
+                                onSelect = viewModel::setMetadataProvider,
+                                contentDescription = "Metadata provider",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            when (settings.artwork.metadataProvider) {
+                                MetadataProvider.AUDIODB -> ChromeChip(
+                                    label = "Set TheAudioDB key",
+                                    selected = false,
+                                    onClick = { credentialTarget = CredentialTarget.AUDIODB },
+                                )
+                                MetadataProvider.LASTFM -> ChromeChip(
+                                    label = "Set Last.fm key",
+                                    selected = false,
+                                    onClick = { credentialTarget = CredentialTarget.LASTFM },
+                                )
+                                MetadataProvider.MUSICBRAINZ -> Unit
                             }
                             Text(
                                 text = stringResource(
@@ -1263,7 +1401,7 @@ fun SettingsScreen(
 
                 item {
                     SettingsSectionHeader(
-                        index = "07",
+                        index = "08",
                         title = "OFFLINE AUDIO",
                         hint = "FFMPEG",
                         hintColor = chrome.muted,
@@ -1291,7 +1429,7 @@ fun SettingsScreen(
 
                 item {
                     SettingsSectionHeader(
-                        index = "08",
+                        index = "09",
                         title = "NETWORK",
                         hint = "STREAMING",
                         hintColor = chrome.muted,
@@ -1325,24 +1463,19 @@ fun SettingsScreen(
                             fontFamily = FontFamily.Monospace,
                             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
                         )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            listOf(
+                        ChromeDropdown(
+                            selected = settings.network.cellularTranscode.codec,
+                            options = listOf(
                                 AudioCodec.ORIGINAL to "Original",
                                 AudioCodec.OPUS to "Opus",
                                 AudioCodec.MP3 to "MP3",
                                 AudioCodec.AAC to "AAC",
                                 AudioCodec.FLAC to "FLAC",
-                            ).forEach { (codec, label) ->
-                                ChromeChip(
-                                    label = label,
-                                    selected = settings.network.cellularTranscode.codec == codec,
-                                    onClick = { viewModel.setCellularCodec(codec) },
-                                )
-                            }
-                        }
+                            ),
+                            onSelect = viewModel::setCellularCodec,
+                            contentDescription = "Cellular codec",
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         val codec = settings.network.cellularTranscode.codec
                         SliderRow(
                             title = "Cellular bitrate",
@@ -1384,7 +1517,7 @@ fun SettingsScreen(
 
                 item {
                     SettingsSectionHeader(
-                        index = "09",
+                        index = "10",
                         title = "MUSIC STREAM LINKS",
                         hint = "ARTIST PAGES",
                         hintColor = chrome.muted,
@@ -1508,7 +1641,7 @@ fun SettingsScreen(
 
                 item {
                     SettingsSectionHeader(
-                        index = "10",
+                        index = "11",
                         title = "YOUTUBE MUSIC",
                         hint = "GOOGLE",
                         hintColor = chrome.muted,
@@ -1823,6 +1956,7 @@ fun SettingsScreen(
                         onBandsChange = viewModel::setEqualizerBands,
                         onReset = viewModel::resetEqualizerBands,
                         onDismiss = { showEqualizer = false },
+                        compatibilityBypass = settings.playback.audioCompatibilityMode,
                     )
                 }
 
@@ -1913,7 +2047,7 @@ fun SettingsScreen(
 
 /**
  * Theme mode pill in the Settings header, styled like the reference toggle rows: the mode
- * label sits on the left and the sun / moon / automatic glyph sits inside a bright blue
+ * label sits on the left and the sun / moon / automatic glyph sits inside a themed
  * capsule on the right. Each tap cycles Light Mode -> Dark Mode -> Automatic and applies it.
  */
 @Composable
@@ -1924,7 +2058,6 @@ private fun ThemeModeSwitch(
 ) {
     val chrome = LocalChrome.current
     val selected = current.uppercase().takeIf { it == "LIGHT" || it == "DARK" } ?: "SYSTEM"
-    val capsuleBlue = Color(0xFF1E7BFF)
     val modes = listOf(
         Triple("LIGHT", "Light Mode", ThemeIcons.Sun),
         Triple("DARK", "Dark Mode", ThemeIcons.Moon),
@@ -1955,14 +2088,14 @@ private fun ThemeModeSwitch(
             modifier = Modifier
                 .height(28.dp)
                 .clip(CircleShape)
-                .background(capsuleBlue)
+                .background(chrome.accent)
                 .padding(horizontal = 13.dp),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color.White,
+                tint = chrome.accentInk,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -2190,20 +2323,15 @@ private fun SystemBarChoiceRow(
             color = LocalChrome.current.ink,
             style = MaterialTheme.typography.bodyMedium,
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            com.dubtonic.app.domain.settings.BarVisibility.entries.forEach { option ->
-                ChromeChip(
-                    label = option.label,
-                    selected = option == selected,
-                    onClick = { onSelect(option) },
-                )
-            }
-        }
+        ChromeDropdown(
+            selected = selected,
+            options = com.dubtonic.app.domain.settings.BarVisibility.entries.map {
+                it to it.label
+            },
+            onSelect = onSelect,
+            contentDescription = title,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -2427,4 +2555,321 @@ private fun CustomStreamLinkDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+@Composable
+private fun SettingsPanelLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val chrome = LocalChrome.current
+    Text(
+        text = text,
+        color = chrome.muted,
+        style = MaterialTheme.typography.labelSmall,
+        fontFamily = FontFamily.Monospace,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ThemeGroupSection(
+    title: String,
+    specs: List<BuiltInThemeSpec>,
+    selectedTheme: BuiltInTheme,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (BuiltInTheme) -> Unit,
+) {
+    val chrome = LocalChrome.current
+    val active = specs.firstOrNull { it.theme == selectedTheme }
+    val chevron by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(180),
+        label = "theme-group-chevron",
+    )
+    val shape = RoundedCornerShape(18.dp)
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    chrome.ink.copy(alpha = 0.05f).pillOpacity(LocalPillTransparency.current),
+                )
+                .clickable(onClick = onToggle)
+                .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                color = chrome.ink,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = active?.name?.uppercase() ?: stringResource(R.string.settings_theme_count, specs.size),
+                color = if (active != null) chrome.accent else chrome.muted,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(
+                        chrome.ink.copy(alpha = 0.08f).pillOpacity(LocalPillTransparency.current),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = stringResource(
+                        if (expanded) R.string.cd_collapse_section else R.string.cd_expand_section,
+                    ),
+                    tint = chrome.muted,
+                    modifier = Modifier.size(16.dp).rotate(chevron),
+                )
+            }
+        }
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            BuiltInThemeGrid(
+                specs = specs,
+                selectedTheme = selectedTheme,
+                onSelect = onSelect,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BuiltInThemeGrid(
+    specs: List<BuiltInThemeSpec>,
+    selectedTheme: BuiltInTheme,
+    onSelect: (BuiltInTheme) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        specs.chunked(2).forEach { rowSpecs ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rowSpecs.forEach { spec ->
+                    BuiltInThemeTile(
+                        modifier = Modifier.weight(1f),
+                        spec = spec,
+                        selected = selectedTheme == spec.theme,
+                        onClick = { onSelect(spec.theme) },
+                    )
+                }
+                if (rowSpecs.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BuiltInThemeTile(
+    spec: BuiltInThemeSpec,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val chrome = LocalChrome.current
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (selected) chrome.accent.copy(alpha = 0.16f)
+                else chrome.ink.copy(alpha = 0.05f),
+            )
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) chrome.accent.copy(alpha = 0.45f) else Color.Transparent,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(spec.swatches.getOrElse(0) { chrome.base })
+                .border(
+                    width = 1.dp,
+                    color = chrome.ink.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(10.dp),
+                ),
+        ) {
+            Row(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                spec.swatches.drop(1).take(3).forEach { swatch ->
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.35f),
+                                shape = CircleShape,
+                            ),
+                    )
+                }
+            }
+            if (selected) {
+                Text(
+                    text = stringResource(R.string.theme_active),
+                    color = chrome.accentInk,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 8.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(chrome.accent)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = spec.name,
+            color = chrome.ink,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = spec.tagline,
+            color = chrome.muted,
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            minLines = 2,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun BuiltInThemeRow(
+    spec: BuiltInThemeSpec,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    BuiltInThemeRow(
+        name = spec.name,
+        tagline = spec.tagline,
+        swatches = spec.swatches,
+        selected = selected,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun BuiltInThemeRow(
+    name: String,
+    tagline: String,
+    swatches: List<Color>,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val chrome = LocalChrome.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) chrome.accent.copy(alpha = 0.16f)
+                else chrome.ink.copy(alpha = 0.05f),
+            )
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) chrome.accent.copy(alpha = 0.45f) else Color.Transparent,
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 56.dp, height = 38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(swatches.getOrElse(0) { chrome.base })
+                .border(
+                    width = 1.dp,
+                    color = chrome.ink.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(12.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                swatches.drop(1).take(3).forEach { swatch ->
+                    Box(
+                        Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(swatch)
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.35f),
+                                shape = CircleShape,
+                            ),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = name,
+                color = chrome.ink,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = tagline,
+                color = chrome.muted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.theme_active),
+                color = chrome.accent,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
 }

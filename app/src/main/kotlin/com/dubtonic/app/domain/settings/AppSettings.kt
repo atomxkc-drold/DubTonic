@@ -1,7 +1,13 @@
 package com.dubtonic.app.domain.settings
 
 import com.dubtonic.app.core.model.NetworkType
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 @Serializable
 data class AppSettings(
@@ -211,6 +217,7 @@ object SettingsSectionKeys {
     const val SERVER = "server"
     const val LOCAL = "local"
     const val APPEARANCE = "appearance"
+    const val LISTS = "lists"
     const val PLAYBACK = "playback"
     const val AUDIO = "audio"
     const val LIBRARY = "library"
@@ -220,8 +227,8 @@ object SettingsSectionKeys {
     const val STREAM_LINKS = "stream_links"
 
     val All: List<String> = listOf(
-        SERVER, LOCAL, APPEARANCE, PLAYBACK, AUDIO, LIBRARY, DOWNLOADS, NETWORK, YOUTUBE,
-        STREAM_LINKS,
+        SERVER, LOCAL, APPEARANCE, LISTS, PLAYBACK, AUDIO, LIBRARY, DOWNLOADS, NETWORK,
+        YOUTUBE, STREAM_LINKS,
     )
 }
 
@@ -280,10 +287,60 @@ enum class StorageGraphStyle {
     WAFFLE,
 }
 
+/**
+ * Built-in palettes selectable in Settings. Matte Frost is the original adaptive look;
+ * every other entry mirrors a Tessera theme bundle and recolors the existing UI and
+ * shadows without changing layout or motion.
+ */
+@Serializable(with = BuiltInThemeSerializer::class)
+enum class BuiltInTheme {
+    MATTE_FROST,
+    PHOSPHOR,
+    GLACIER,
+    LINEN_PRESS,
+    HARBOR_SLATE,
+    MONOCHROME_INK,
+    PAPER_TIGER,
+    PAPER_TIGER_DARK,
+    OLED,
+    WHITEOUT,
+    OLD_ANDROID,
+    OLED_EMBER,
+    WINDOWS_95,
+    BRUTALIST_PAPER,
+    TERMINAL_AMBER,
+    SOLARIZED_PAPER,
+    GRUVBOX,
+}
+
+/**
+ * Old settings may name a theme that has been retired. Decode those to Matte Frost instead
+ * of failing the whole settings file; keep the serialized names stable for the rest.
+ */
+object BuiltInThemeSerializer : KSerializer<BuiltInTheme> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor(
+        "com.dubtonic.app.domain.settings.BuiltInTheme",
+        PrimitiveKind.STRING,
+    )
+
+    override fun serialize(encoder: Encoder, value: BuiltInTheme) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): BuiltInTheme {
+        val raw = decoder.decodeString()
+        return BuiltInTheme.entries.firstOrNull { it.name == raw } ?: BuiltInTheme.MATTE_FROST
+    }
+}
+
 @Serializable
 data class UiSettings(
     /** SYSTEM (follow the phone), LIGHT or DARK. */
     val themeMode: String = "SYSTEM",
+    /** Built-in palette applied over the theme mode; Matte Frost is the original look. */
+    val builtInTheme: BuiltInTheme = BuiltInTheme.MATTE_FROST,
+    /** Per-category layouts for every non-Home list; pills is the default. */
+    val listLayouts: ListLayoutSettings = ListLayoutSettings(),
     val blurRadiusDp: Int = 40,
     /** Paint the current album art, heavily blurred, behind every screen. */
     val albumArtBackground: Boolean = false,
@@ -678,8 +735,8 @@ data class NowPlayingLayout(
     val seekStyle: String = "WAVEFORM",
     /** ARC (Poweramp-style ring play button with progress) or CLASSIC row. */
     val transportStyle: String = "ARC",
-    /** HEART or THUMBS_UP. */
-    val favoriteStyle: String = "HEART",
+    /** THUMBS_UP (default) or HEART. */
+    val favoriteStyle: String = "THUMBS_UP",
     /** One of [LyricsIconStyles]. */
     val lyricsIconStyle: String = "LINES_NOTE",
     /** One of [DownloadIconStyles]. */
@@ -768,7 +825,7 @@ data class NowPlayingLayout(
 
         val SeekStyles: List<String> = listOf("WAVEFORM", "LINE", "BARS", "DOTS", "STEPS", "WAVY")
         val TransportStyles: List<String> = listOf("ARC", "CLASSIC")
-        val FavoriteStyles: List<String> = listOf("HEART", "THUMBS_UP")
+        val FavoriteStyles: List<String> = listOf("THUMBS_UP", "HEART")
 
         /** The six lyrics glyph treatments offered in the Looks card. */
         val LyricsIconStyles: List<String> = listOf(

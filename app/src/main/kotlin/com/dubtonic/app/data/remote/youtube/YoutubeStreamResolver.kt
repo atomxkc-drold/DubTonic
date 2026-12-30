@@ -1,5 +1,7 @@
 package com.dubtonic.app.data.remote.youtube
 
+import com.dubtonic.app.core.model.NetworkType
+import com.dubtonic.app.data.connectivity.ConnectivityMonitor
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +24,13 @@ import kotlinx.coroutines.withTimeout
 @Singleton
 class YoutubeStreamResolver @Inject constructor(
     private val innerTube: YoutubeInnerTube,
+    private val connectivity: ConnectivityMonitor,
 ) {
-    private data class Cached(val stream: YoutubeAudioStream, val resolvedAtMs: Long)
+    private data class Cached(
+        val stream: YoutubeAudioStream,
+        val resolvedAtMs: Long,
+        val network: NetworkType,
+    )
 
     private val cacheMutex = Mutex()
     private val cache = LinkedHashMap<String, Cached>()
@@ -61,14 +68,20 @@ class YoutubeStreamResolver @Inject constructor(
     private suspend fun remember(videoId: String, stream: YoutubeAudioStream) {
         val resolvedAt = System.currentTimeMillis()
         cacheMutex.withLock {
-            cache[videoId] = Cached(stream, resolvedAt)
+            cache[videoId] = Cached(stream, resolvedAt, connectivity.current())
             pruneLocked(resolvedAt)
         }
     }
 
     private suspend fun fresh(videoId: String): YoutubeAudioStream? = cacheMutex.withLock {
         val cached = cache[videoId] ?: return@withLock null
-        if (System.currentTimeMillis() - cached.resolvedAtMs < CACHE_TTL_MS) {
+        // A googlevideo URL is tied to the client IP/route it was issued for. After a
+        // Wi-Fi <-> cellular handover, resolve again instead of handing ExoPlayer a URL
+        // that the new network will reject.
+        val network = connectivity.current()
+        if (System.currentTimeMillis() - cached.resolvedAtMs < CACHE_TTL_MS &&
+            cached.network == network
+        ) {
             cached.stream
         } else {
             cache.remove(videoId)

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -30,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +51,13 @@ import com.dubtonic.app.data.local.LocalLibraryRepository
 import com.dubtonic.app.data.local.toTrack
 import com.dubtonic.app.data.remote.SubsonicUrls
 import com.dubtonic.app.domain.repository.MusicRepository
+import com.dubtonic.app.domain.settings.AppListCategory
 import com.dubtonic.app.domain.settings.ScrollBlurMode
+import com.dubtonic.app.feature.library.ScrollToPlayingButton
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
+import com.dubtonic.app.feature.library.listRowIndexFor
 import com.dubtonic.app.feature.detail.DetailArtwork
 import com.dubtonic.app.feature.detail.DetailPlayButton
 import com.dubtonic.app.feature.detail.DetailSectionLabel
@@ -78,6 +86,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Album detail. Reads straight from Room, so a downloaded album opens with no network at
@@ -191,7 +200,13 @@ fun AlbumDetailScreen(
         )
 
         val body: @Composable (Modifier, PaddingValues) -> Unit = { listModifier, listPadding ->
+            val songsLayout = listLayoutFor(AppListCategory.SONGS)
+            val songsGridColumns = listGridColumnsFor(AppListCategory.SONGS)
+            val listState = rememberLazyListState()
+            val scope = rememberCoroutineScope()
+            val playingIndex = tracks.indexOfFirst { track -> track.isPlayedAs(playback.trackId) }
             LazyColumn(
+                state = listState,
                 modifier = listModifier,
                 contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -246,6 +261,22 @@ fun AlbumDetailScreen(
                                 label = "Play album",
                                 onClick = { viewModel.playAll(shuffle = false) },
                             )
+                            ScrollToPlayingButton(
+                                enabled = playingIndex >= 0,
+                                onClick = {
+                                    if (playingIndex >= 0) {
+                                        scope.launch {
+                                            listState.animateScrollToItem(
+                                                2 + listRowIndexFor(
+                                                    playingIndex,
+                                                    songsLayout,
+                                                    songsGridColumns,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                },
+                            )
                             GlassPill(onClick = { viewModel.playAll(shuffle = true) }) {
                                 GlassPillText("SHUFFLE")
                             }
@@ -268,7 +299,13 @@ fun AlbumDetailScreen(
 
                 item { DetailSectionLabel("TRACKS") }
 
-                itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+                listLayoutItems(
+                    items = tracks,
+                    layout = songsLayout,
+                    gridColumns = songsGridColumns,
+                    itemKey = { track -> track.id },
+                ) { track, rowLayout ->
+                    val index = tracks.indexOf(track)
                     DetailTrackRow(
                         track = track,
                         artwork = viewModel.artUri(track.coverArtId),
@@ -284,6 +321,8 @@ fun AlbumDetailScreen(
                         onAddToPlaylist = { addToPlaylistIds = listOf(track.id) },
                         onOpenDetail = { onOpenSong(track.id) },
                         position = index + 1,
+                        layout = rowLayout,
+                        gridColumns = songsGridColumns,
                     )
                 }
 

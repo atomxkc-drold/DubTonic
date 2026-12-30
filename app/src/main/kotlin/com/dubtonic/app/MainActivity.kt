@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
                 ChromeTheme(
                     tintIntensity = settings.ui.tintIntensity,
                     lightBackgroundWhite = settings.ui.lightBackgroundWhite,
+                    builtInTheme = settings.ui.builtInTheme,
                 ) {
                     when {
                         // The first frame waits for the stored flag. Guessing either way

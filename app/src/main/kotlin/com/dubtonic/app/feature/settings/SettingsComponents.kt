@@ -97,18 +97,10 @@ import com.dubtonic.app.ui.chrome.chromeFieldColors
 import com.dubtonic.app.ui.chrome.pillOpacity
 import com.dubtonic.app.ui.theme.PillShape
 import com.dubtonic.app.ui.theme.SpringSpecs
-import com.dubtonic.app.ui.theme.inkOn
 import com.dubtonic.app.ui.theme.statusBad
 import com.dubtonic.app.ui.theme.statusFair
 import com.dubtonic.app.ui.theme.statusGood
 import kotlin.math.roundToInt
-
-/** Library-sync action blue and its brighter edge, straight from the design brief. */
-private val SyncBlue = Color(0xFF1447FF)
-private val SyncBlueEdge = Color(0xFF2B61FB)
-
-/** Readable label for the blue fill; `inkOn` picks the app's near-white on this luminance. */
-private val SyncBlueInk = inkOn(SyncBlue)
 
 @Composable
 internal fun ServerCard(
@@ -396,6 +388,8 @@ internal fun SyncLibraryPill(
         hasLibrary -> stringResource(R.string.settings_resync)
         else -> stringResource(R.string.settings_sync)
     }
+    val accent = chrome.accent
+    val accentInk = chrome.accentInk
 
     Box(
         modifier = Modifier
@@ -405,10 +399,10 @@ internal fun SyncLibraryPill(
             .clip(PillShape)
             .background(
                 if (active || syncing) {
-                    SyncBlue
+                    accent
                 } else {
-                    // Solid, muted blue instead of a see-through fill.
-                    SyncBlue.copy(alpha = 0.45f).compositeOver(chrome.base)
+                    // Solid, muted accent instead of a see-through fill.
+                    accent.copy(alpha = 0.45f).compositeOver(chrome.base)
                 },
             )
             
@@ -427,12 +421,12 @@ internal fun SyncLibraryPill(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (syncing) {
-                SpinningRefresh(reducedMotion = motion.reducedMotion)
+                SpinningRefresh(reducedMotion = motion.reducedMotion, tint = accentInk)
             } else {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
                     contentDescription = null,
-                    tint = SyncBlueInk,
+                    tint = accentInk,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -443,7 +437,7 @@ internal fun SyncLibraryPill(
             ) { text ->
                 Text(
                     text = text,
-                    color = SyncBlueInk,
+                    color = accentInk,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = MaterialTheme.typography.labelLarge.letterSpacing,
@@ -456,7 +450,7 @@ internal fun SyncLibraryPill(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(3.dp),
-                color = SyncBlueInk.copy(alpha = 0.85f),
+                color = accentInk.copy(alpha = 0.85f),
                 trackColor = Color.Transparent,
             )
         }
@@ -465,12 +459,12 @@ internal fun SyncLibraryPill(
 
 /** Continuous turn of the refresh glyph, only composed while a sync is running. */
 @Composable
-private fun SpinningRefresh(reducedMotion: Boolean) {
+private fun SpinningRefresh(reducedMotion: Boolean, tint: Color) {
     if (reducedMotion) {
         Icon(
             imageVector = Icons.Filled.Refresh,
             contentDescription = null,
-            tint = SyncBlueInk,
+            tint = tint,
             modifier = Modifier.size(18.dp),
         )
         return
@@ -486,7 +480,7 @@ private fun SpinningRefresh(reducedMotion: Boolean) {
     Icon(
         imageVector = Icons.Filled.Refresh,
         contentDescription = null,
-        tint = SyncBlueInk,
+        tint = tint,
         // Rotation is a draw-layer property, so the spin never recomposes the settings row.
         modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = angle.value },
     )

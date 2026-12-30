@@ -90,6 +90,7 @@ fun MetadataEditorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetGesturesEnabled = false,
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = chrome.ink,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),

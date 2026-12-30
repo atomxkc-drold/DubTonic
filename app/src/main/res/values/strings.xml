@@ -110,9 +110,9 @@
     <string name="soundpulse_title">SoundPulse</string>
     <string name="soundpulse_kicker">Listening pulse</string>
     <string name="soundpulse_open">SOUNDPULSE</string>
-    <string name="playlist_maker_open">PLAYLIST MAKER</string>
+    <string name="playlist_maker_open">SMART MIX</string>
     <string name="top_rated_empty">Play or rate songs to fill this list. It re-ranks as you listen.</string>
-    <string name="soundpulse_shuffle_all">SHUFFLE ALL</string>
+    <string name="soundpulse_shuffle_all">SHUFFLE</string>
     <string name="soundpulse_loading">Reading your pulse…</string>
     <string name="soundpulse_range_week">7D</string>
     <string name="soundpulse_range_month">30D</string>
@@ -306,7 +306,7 @@
     <string name="onboarding_back">Back</string>
     <string name="onboarding_source_column">SOURCE</string>
     <string name="onboarding_type_column">TYPE</string>
-    <string name="onboarding_background_album_label">ALBUM USED FOR BACKGROUND</string>
+    <string name="onboarding_background_album_label">ALBUM ART BACKGROUND</string>
     <string name="onboarding_sources_note">One app. Three libraries. No visible seams.</string>
     <string name="onboarding_music_folder">Music folder</string>
     <string name="onboarding_server">Music server</string>
@@ -346,4 +346,17 @@
     <string name="onboarding_no_tracks">No audio files found in that folder.</string>
     <string name="onboarding_continue">Continue</string>
     <string name="onboarding_cd_app_logo">DubTonic</string>
+    <string name="queue_search_hint">Search queue</string>
+    <string name="queue_search_count">%1$d of %2$d tracks</string>
+    <string name="queue_search_clear">Clear queue search</string>
+    <string name="queue_search_empty_title">No matches in queue</string>
+    <string name="queue_search_empty_body">Try a shorter title or artist.</string>
+    <string name="theme_active">ACTIVE</string>
+    <string name="settings_light_themes">LIGHT THEMES</string>
+    <string name="settings_dark_themes">DARK THEMES</string>
+    <string name="settings_theme_count">%1$d THEMES</string>
+    <string name="settings_group_library_identity">LIBRARY IDENTITY</string>
+    <string name="settings_group_shadows_pulse">SHADOWS &amp; PULSE</string>
+    <string name="settings_group_light_transparency_scale">LIGHT, TRANSPARENCY &amp; SCALE</string>
+    <string name="settings_group_ambient_motion">AMBIENT &amp; MOTION</string>
 </resources>

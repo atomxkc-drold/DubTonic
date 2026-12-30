@@ -632,7 +632,7 @@ fun NowPlayingScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Image(
-                                        painter = painterResource(R.drawable.lyrics_scroll_3d),
+                                        painter = painterResource(R.drawable.lyrics_note_3d),
                                         contentDescription = null,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.size(38.dp),
@@ -994,34 +994,24 @@ fun NowPlayingScreen(
                         )
                     }
                     "lyrics", "ffmpeg" -> {
-                        if (useDefaultIcons) {
-                            QuickAction(
-                                icon = PlayerIcons.Lyrics,
-                                description = "Lyrics",
-                                enabled = track != null,
-                                onClick = {
+                        // Always the 3D lyrics note, even when the other controls use the
+                        // original flat marks.
+                        Box(
+                            Modifier
+                                .size(54.dp)
+                                .semantics { contentDescription = "Lyrics" }
+                                .clickable(enabled = track != null) {
                                     showLyrics = true
                                     viewModel.loadLyrics()
                                 },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.lyrics_note_3d),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(46.dp),
                             )
-                        } else {
-                            Box(
-                                Modifier
-                                    .size(54.dp)
-                                    .semantics { contentDescription = "Lyrics" }
-                                    .clickable(enabled = track != null) {
-                                        showLyrics = true
-                                        viewModel.loadLyrics()
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.lyrics_scroll_3d),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(46.dp),
-                                )
-                            }
                         }
                     }
                     "favorite" -> {

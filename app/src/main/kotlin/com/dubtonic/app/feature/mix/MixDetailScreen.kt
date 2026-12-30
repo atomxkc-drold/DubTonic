@@ -22,6 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.feature.library.ScrollToPlayingButton
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
+import com.dubtonic.app.feature.library.listRowIndexFor
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -122,7 +129,12 @@ fun MixDetailScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
 
+            val songsLayout = listLayoutFor(AppListCategory.SONGS)
+            val songsGridColumns = listGridColumnsFor(AppListCategory.SONGS)
+            val listState = rememberLazyListState()
+            val playingIndex = visibleTracks.indexOfFirst { track -> track.isPlayedAs(playback.trackId) }
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -243,12 +255,34 @@ fun MixDetailScreen(
                             selected = false,
                             onClick = viewModel::remix,
                         )
+                        ScrollToPlayingButton(
+                            enabled = playingIndex >= 0,
+                            onClick = {
+                                if (playingIndex >= 0) {
+                                    scope.launch {
+                                        listState.animateScrollToItem(
+                                            3 + listRowIndexFor(
+                                                playingIndex,
+                                                songsLayout,
+                                                songsGridColumns,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                        )
                     }
                 }
 
                 item { DetailSectionLabel(stringResource(R.string.mix_tracks)) }
 
-                itemsIndexed(visibleTracks, key = { _, track -> track.id }) { position, track ->
+                listLayoutItems(
+                    items = visibleTracks,
+                    layout = songsLayout,
+                    gridColumns = songsGridColumns,
+                    itemKey = { track -> track.id },
+                ) { track, rowLayout ->
+                    val position = visibleTracks.indexOf(track)
                     DetailTrackRow(
                         track = track,
                         artwork = viewModel.artUri(track.coverArtId),
@@ -264,6 +298,8 @@ fun MixDetailScreen(
                             ?.let { albumId -> { onOpenAlbum(albumId) } },
                         onOpenDetail = { onOpenSong(track.id) },
                         position = position + 1,
+                        layout = rowLayout,
+                        gridColumns = songsGridColumns,
                     )
                 }
 

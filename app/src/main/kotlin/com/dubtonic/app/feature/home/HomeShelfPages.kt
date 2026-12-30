@@ -8,6 +8,7 @@ package com.dubtonic.app.feature.home
  */
 
 import com.dubtonic.app.ui.chrome.CharcoalGlass
+import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.LocalTitleTransparency
 import com.dubtonic.app.ui.chrome.PixelGlass
 import com.dubtonic.app.ui.chrome.backgroundAlpha
@@ -88,6 +89,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.dubtonic.app.R
+import com.dubtonic.app.core.model.PlaybackSource
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.domain.settings.HomeShelf
 import com.dubtonic.app.domain.settings.HomeShelfMode
@@ -106,6 +108,8 @@ internal data class ShelfItem(
     /** User-chosen playlist cover; takes precedence over the collage. */
     val customCoverPath: String? = null,
     val badge: String? = null,
+    /** Where this row comes from, shown as a corner badge like the album fan. */
+    val source: PlaybackSource? = null,
     /** Track ids this item plays when the shelf header is pressed. */
     val queue: List<String> = emptyList(),
     val onClick: () -> Unit,
@@ -117,9 +121,33 @@ internal fun Track.toShelfItem(art: Uri?, onClick: () -> Unit): ShelfItem = Shel
     title = title,
     subtitle = artist.ifBlank { album }.takeIf { it.isNotBlank() },
     art = art,
+    source = when {
+        isLocal -> PlaybackSource.LOCAL
+        isYoutubeMusic -> PlaybackSource.YT_MUSIC
+        else -> PlaybackSource.SUBSONIC
+    },
     queue = listOf(id),
     onClick = onClick,
 )
+
+/** The carousel's source marks, reused in the shelf rows and tiles. */
+@Composable
+private fun ShelfSourceBadge(
+    source: PlaybackSource?,
+    modifier: Modifier = Modifier,
+    size: Dp = 24.dp,
+) {
+    when (source) {
+        PlaybackSource.LOCAL -> LocalFanBadge(modifier = modifier, size = size)
+        PlaybackSource.YT_MUSIC -> YtFanBadge(modifier = modifier, size = size)
+        PlaybackSource.SUBSONIC -> ServerBadge(
+            size = size,
+            scrim = Color.Black.copy(alpha = 0.42f),
+            modifier = modifier,
+        )
+        null -> Unit
+    }
+}
 
 private val ShelfPagerHeight = 396.dp
 
@@ -349,8 +377,8 @@ private fun ShelfPill(
             Text(
                 text = label,
                 color = when {
-                    dark -> Color.White.copy(alpha = (if (selected) 1f else 0.90f) * textFade)
-                    selected -> Color(0xFF0B0F0E).copy(alpha = textFade)
+                    dark -> LocalChrome.current.ink.copy(alpha = 0.9f * textFade)
+                    selected -> LocalChrome.current.ink.copy(alpha = textFade)
                     else -> ink.copy(alpha = ink.alpha * textFade)
                 },
                 style = MaterialTheme.typography.labelLarge,
@@ -364,8 +392,8 @@ private fun ShelfPill(
                 Text(
                     text = count,
                     color = when {
-                        dark -> Color.White.copy(alpha = 0.70f)
-                        selected -> Color(0xFF0B0F0E).copy(alpha = 0.6f)
+                        dark -> LocalChrome.current.ink.copy(alpha = 0.70f)
+                        selected -> LocalChrome.current.ink.copy(alpha = 0.60f)
                         else -> muted
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -451,7 +479,7 @@ private fun ShelfModeBar(
             ) {
                 Text(
                     text = option.label,
-                    color = if (selected) Color(0xFF0B0F0E) else muted,
+                    color = if (selected) LocalChrome.current.accentInk else muted,
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
@@ -546,6 +574,12 @@ private fun NewPlaylistPill(
     )
     val shape = RoundedCornerShape(percent = 50)
     val art = LocalPlayingArtwork.current
+    val chrome = LocalChrome.current
+    val pillInk = when {
+        art != null -> Color.White
+        LocalDarkTheme.current -> chrome.accentInk
+        else -> chrome.ink
+    }
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -587,12 +621,12 @@ private fun NewPlaylistPill(
             Icon(
                 imageVector = Icons.Filled.Add,
                 contentDescription = null,
-                tint = if (art != null) Color.White else Color(0xFF0B0F0E),
+                tint = pillInk,
                 modifier = Modifier.size(18.dp),
             )
             Text(
                 text = stringResource(R.string.playlist_new).uppercase(),
-                color = if (art != null) Color.White else Color(0xFF0B0F0E),
+                color = pillInk,
                 style = MaterialTheme.typography.labelLarge,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
@@ -719,7 +753,7 @@ private fun PlayAllDisc(
         Icon(
             imageVector = Icons.Filled.PlayArrow,
             contentDescription = "Play all",
-            tint = if (hasArt) Color.White else Color(0xFF0B0F0E),
+            tint = if (hasArt) Color.White else LocalChrome.current.accentInk,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -847,13 +881,13 @@ private fun ShelfGrid(
                                 )
                             )
                     )
-                    if (item.badge != null) {
-                        ServerBadge(
-                            size = 22.dp,
-                            scrim = Color.Black.copy(alpha = 0.42f),
-                            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                        )
-                    }
+                    ShelfSourceBadge(
+                        source = item.source,
+                        size = 22.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp),
+                    )
                     Text(
                         text = item.title,
                         color = Color.White,
@@ -863,7 +897,7 @@ private fun ShelfGrid(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                            .padding(start = 8.dp, end = 34.dp, top = 7.dp, bottom = 7.dp),
                     )
                 }
                 if (item.subtitle != null) {
@@ -929,6 +963,13 @@ private fun ShelfCards(
                         shape = RoundedCornerShape(14.dp),
                         fallback = ink.copy(alpha = 0.08f),
                         modifier = Modifier.fillMaxSize(),
+                    )
+                    ShelfSourceBadge(
+                        source = item.source,
+                        size = 20.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp),
                     )
                 }
                 Column(Modifier.weight(1f)) {
@@ -1010,6 +1051,13 @@ private fun ShelfCompact(
                         shape = RoundedCornerShape(8.dp),
                         fallback = ink.copy(alpha = 0.08f),
                         modifier = Modifier.fillMaxSize(),
+                    )
+                    ShelfSourceBadge(
+                        source = item.source,
+                        size = 17.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(2.dp),
                     )
                 }
                 Column(Modifier.weight(1f)) {

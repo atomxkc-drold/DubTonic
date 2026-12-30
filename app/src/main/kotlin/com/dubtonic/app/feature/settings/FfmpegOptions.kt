@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.dubtonic.app.domain.settings.AudioCodec
 import com.dubtonic.app.domain.settings.DownloadAudioSettings
-import com.dubtonic.app.ui.chrome.ChromeChip
+import com.dubtonic.app.ui.chrome.ChromeDropdown
 import com.dubtonic.app.ui.chrome.ChromeTextField
 import com.dubtonic.app.ui.chrome.LocalChrome
 
@@ -66,24 +66,18 @@ internal fun FfmpegOptionControls(
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
         )
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
+        ChromeDropdown(
+            selected = codec,
+            options = listOf(
                 AudioCodec.OPUS to "Opus",
                 AudioCodec.MP3 to "MP3",
                 AudioCodec.AAC to "AAC",
                 AudioCodec.FLAC to "FLAC",
                 AudioCodec.WAV to "WAV",
-            ).forEach { (choice, label) ->
-                ChromeChip(
-                    label = label,
-                    selected = codec == choice,
-                    onClick = { onCodec(choice) },
-                )
-            }
-        }
+            ),
+            onSelect = onCodec,
+            contentDescription = "Download format",
+        )
         SliderRow(
             title = "Bitrate",
             value = if (codec.isLossless) 0f else settings.bitrateKbps.toFloat(),
@@ -114,23 +108,15 @@ internal fun FfmpegOptionControls(
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
             )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ChromeChip(
-                    label = "Source",
-                    selected = settings.bitDepth == 0,
-                    onClick = { onBitDepth(0) },
-                )
-                depths.forEach { depth ->
-                    ChromeChip(
-                        label = "$depth-bit",
-                        selected = settings.bitDepth == depth,
-                        onClick = { onBitDepth(depth) },
-                    )
-                }
-            }
+            ChromeDropdown(
+                selected = settings.bitDepth,
+                options = buildList {
+                    add(0 to "Source")
+                    depths.forEach { depth -> add(depth to "$depth-bit") }
+                },
+                onSelect = onBitDepth,
+                contentDescription = "Bit depth",
+            )
             if (codec == AudioCodec.FLAC) {
                 Text(
                     text = "FLAC stores up to 24-bit. Choose WAV for a true 32-bit " +
@@ -159,32 +145,26 @@ internal fun FfmpegOptionControls(
         )
         val rateChips = DownloadAudioSettings.sampleRateChips(codec)
         val customRate = sampleRate > 0 && sampleRate !in rateChips
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ChromeChip(
-                label = "Source",
-                selected = sampleRate == 0,
-                onClick = { onSampleRate(0) },
-            )
-            rateChips.forEach { hz ->
-                ChromeChip(
-                    label = DownloadAudioSettings.sampleRateLabel(hz),
-                    selected = sampleRate == hz,
-                    onClick = { onSampleRate(hz) },
+        ChromeDropdown(
+            selected = if (customRate) -1 else sampleRate,
+            options = buildList {
+                add(0 to "Source")
+                rateChips.forEach { hz ->
+                    add(hz to DownloadAudioSettings.sampleRateLabel(hz))
+                }
+                add(
+                    -1 to if (customRate) {
+                        DownloadAudioSettings.sampleRateLabel(sampleRate)
+                    } else {
+                        "Custom…"
+                    },
                 )
-            }
-            ChromeChip(
-                label = if (customRate) {
-                    DownloadAudioSettings.sampleRateLabel(sampleRate)
-                } else {
-                    "Custom…"
-                },
-                selected = customRate,
-                onClick = { showCustomRate = true },
-            )
-        }
+            },
+            onSelect = { hz ->
+                if (hz == -1) showCustomRate = true else onSampleRate(hz)
+            },
+            contentDescription = "Sample rate",
+        )
         Text(
             text = "CHANNELS",
             color = chrome.muted,
@@ -192,19 +172,16 @@ internal fun FfmpegOptionControls(
             fontFamily = FontFamily.Monospace,
             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
+        ChromeDropdown(
+            selected = settings.channels,
+            options = listOf(
                 0 to "Source",
                 1 to "Mono",
                 2 to "Stereo",
-            ).forEach { (choice, label) ->
-                ChromeChip(
-                    label = label,
-                    selected = settings.channels == choice,
-                    onClick = { onChannels(choice) },
-                )
-            }
-        }
+            ),
+            onSelect = onChannels,
+            contentDescription = "Channels",
+        )
         Text(
             text = "Conversion runs on this phone after the transfer finishes. Only new " +
                 "downloads are affected; the server's copy is never changed.",

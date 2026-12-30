@@ -63,7 +63,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.input.ImeAction
+import com.dubtonic.app.feature.search.SearchHistoryStrip
+import com.dubtonic.app.feature.search.SearchHistoryViewModel
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +109,7 @@ import com.dubtonic.app.feature.player.isHiResPlayback
 import com.dubtonic.app.feature.player.audioQuality
 import com.dubtonic.app.feature.playlist.AddToPlaylistSheet
 import com.dubtonic.app.core.model.DownloadProgress
+import com.dubtonic.app.domain.settings.AppListCategory
 import com.dubtonic.app.domain.settings.ScrollBlurMode
 import com.dubtonic.app.ui.chrome.ChromeBackdrop
 import com.dubtonic.app.ui.chrome.ChromeTopBar
@@ -174,6 +181,8 @@ fun LibraryScreen(
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
     BackHandler { onBack() }
+    val historyVm: SearchHistoryViewModel = hiltViewModel()
+    val searchHistory by historyVm.history.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val local by viewModel.local.collectAsStateWithLifecycle()
@@ -303,6 +312,7 @@ fun LibraryScreen(
                         onSync = { viewModel.onIntent(LibraryIntent.Sync) },
                         onBack = onBack,
                         onOpenSettings = onOpenSettings,
+                        onSecret = viewModel::playLuckyDip,
                         onOpenQueue = {
                             queueFromMiniPlayer = false
                             showQueue = true
@@ -342,8 +352,31 @@ fun LibraryScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
                     colors = chromeFieldColors(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (searchText.trim().isNotEmpty()) historyVm.remember(searchText)
+                    }),
                     modifier = Modifier.fillMaxWidth().hintAnchor("library.search"),
                 )
+                LaunchedEffect(searchText) {
+                    val q = searchText.trim()
+                    if (q.length >= 2) {
+                        delay(1400)
+                        historyVm.remember(q)
+                    }
+                }
+                if (searchText.isBlank()) {
+                    SearchHistoryStrip(
+                        history = searchHistory,
+                        onPick = { term ->
+                            searchText = term
+                            viewModel.onIntent(LibraryIntent.QueryChanged(term))
+                            historyVm.remember(term)
+                        },
+                        onClear = historyVm::clear,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
 
                 Spacer(Modifier.height(10.dp))
 
@@ -368,6 +401,13 @@ fun LibraryScreen(
                             label = "Device files",
                             selected = localPage == 1,
                             onClick = { localPage = 1 },
+                        )
+                        FilterChipPill(
+                            label = if (local.scanning) "Scanning…" else "Rescan",
+                            selected = false,
+                            onClick = {
+                                if (!local.scanning) viewModel.onIntent(LibraryIntent.RescanLocal)
+                            },
                         )
                     }
                 }
@@ -452,13 +492,14 @@ fun LibraryScreen(
                             onOpenAlbum = onOpenAlbum,
                             onOpenSong = onOpenSong,
                             onAddToPlaylist = { ids -> addToPlaylistIds = ids },
+                            category = AppListCategory.LOCAL,
                         )
                     } else LocalTracksContent(
                         tracks = local.tracks,
                         scanning = local.scanning,
                         swipeToQueue = ui.swipeToQueue,
                         swipeRightAction = ui.swipeRightAction,
-                        currentTrackId = state.currentTrackId,
+                        currentTrackId = state.currentMediaId,
                         currentIsPlaying = state.currentIsPlaying,
                         onPlay = { index -> viewModel.onIntent(LibraryIntent.PlayLocal(index)) },
                         onQueue = { track ->
@@ -468,24 +509,20 @@ fun LibraryScreen(
                             viewModel.onIntent(LibraryIntent.PlayNextLocal(track.uri))
                         },
                         isFavorite = { track ->
-                            val id = track.canonicalId ?: track.uri
-                            state.tracks.firstOrNull {
-                                it.track.id == id || it.track.localUri == track.uri
-                            }?.track?.isFavorite == true
+                            val canonical = track.canonicalId
+                            track.uri in state.favoriteKeys ||
+                                (canonical != null && canonical in state.favoriteKeys)
                         },
                         onFavorite = { track ->
-                            val id = track.canonicalId ?: track.uri
-                            val current = state.tracks.firstOrNull {
-                                it.track.id == id || it.track.localUri == track.uri
-                            }?.track?.isFavorite == true
-                            viewModel.onIntent(LibraryIntent.ToggleFavorite(id, !current))
+                            val canonical = track.canonicalId
+                            val current = track.uri in state.favoriteKeys ||
+                                (canonical != null && canonical in state.favoriteKeys)
+                            viewModel.onIntent(
+                                LibraryIntent.ToggleFavorite(canonical ?: track.uri, !current)
+                            )
                         },
                         onAddToPlaylist = { track ->
-                            val id = track.canonicalId ?: track.uri
-                            val serverId = state.tracks.firstOrNull {
-                                it.track.id == id || it.track.localUri == track.uri
-                            }?.track?.id
-                            addToPlaylistIds = listOf(serverId ?: id)
+                            addToPlaylistIds = listOf(track.canonicalId ?: track.uri)
                         },
                         onHide = { track ->
                             viewModel.onIntent(
@@ -548,6 +585,7 @@ fun LibraryScreen(
                     onSync = { viewModel.onIntent(LibraryIntent.Sync) },
                     onBack = onBack,
                     onOpenSettings = onOpenSettings,
+                    onSecret = viewModel::playLuckyDip,
                     onOpenQueue = {
                         queueFromMiniPlayer = false
                         showQueue = true

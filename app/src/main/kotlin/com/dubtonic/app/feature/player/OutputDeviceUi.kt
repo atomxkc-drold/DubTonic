@@ -696,11 +696,12 @@ private fun LinkRow(label: String, value: String, chrome: com.dubtonic.app.ui.ch
 @Composable
 internal fun DeviceAvatar(device: AudioOutputDevice, size: androidx.compose.ui.unit.Dp) {
     val brand = device.brand
+    val ink = LocalChrome.current.ink
     Box(
         Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.07f)),
+            .background(ink.copy(alpha = 0.07f)),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -723,7 +724,7 @@ internal fun DeviceAvatar(device: AudioOutputDevice, size: androidx.compose.ui.u
 
             else -> OutputKindGlyph(
                 kind = device.kind,
-                tint = Color.White.copy(alpha = 0.85f),
+                tint = ink.copy(alpha = 0.85f),
                 size = 28.dp,
             )
         }

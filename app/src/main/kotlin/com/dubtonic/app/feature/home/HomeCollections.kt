@@ -121,6 +121,7 @@ import com.dubtonic.app.ui.theme.inkOn
 import com.dubtonic.app.ui.theme.FavoriteGold
 import com.dubtonic.app.ui.theme.ratingColor
 import com.dubtonic.app.ui.theme.saturate
+import java.io.File
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -203,7 +204,7 @@ internal fun LazyRowForLenses(
                 }
                 Text(
                     text = lens.label,
-                    color = if (art != null) Color.White else if (active) Color(0xFF0B0F0E) else ink,
+                    color = if (art != null) Color.White else if (active) LocalChrome.current.accentInk else ink,
                     style = MaterialTheme.typography.labelLarge,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
@@ -511,56 +512,34 @@ internal fun CollectionCard(
         Spacer(Modifier.height(14.dp))
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(CollectionFrameShape)
-                .pillBlur()
-                .background(ink.copy(alpha = 0.06f).pillOpacity(LocalPillTransparency.current))
-                .border(
-                    1.dp,
-                    if (ink.luminance() > 0.5f) {
-                        Color.White.copy(alpha = 0.12f)
-                    } else {
-                        Color.Black.copy(alpha = 0.10f)
-                    },
-                    CollectionFrameShape,
-                )
-                .padding(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CollectionSegment(
+            SourceTile(
                 label = "LOCAL",
-                count = onDeviceCount,
-                tint = localSegmentTint,
-                labelColor = localSegmentInk,
-                countColor = localSegmentInk.copy(alpha = 0.72f),
-                shape = ChipShape,
+                countLabel = if (onDeviceCount == 1) "1 song" else "$onDeviceCount songs",
+                iconRes = R.drawable.home_source_local_3d,
+                glow = Color(0xFF3B5BFF),
                 modifier = Modifier.weight(1f).hintAnchor("home.local"),
                 onClick = onOpenLocalLibrary,
             )
             if (showYoutube) {
-                SegmentDivider(ink)
-                CollectionSegment(
+                SourceTile(
                     label = "YT MUSIC",
-                    count = 0,
                     countLabel = "online",
-                    tint = Color(0xFFE50914),
-                    labelColor = Color.White,
-                    countColor = Color.White.copy(alpha = 0.82f),
-                    shape = ChipShape,
+                    iconRes = R.drawable.home_source_ytmusic_3d,
+                    glow = Color(0xFFE50914),
+                    wideIcon = true,
                     modifier = Modifier.weight(1f).hintAnchor("home.youtube"),
-                    leading = { YtMusicMark(size = 12.dp) },
                     onClick = onOpenYoutube,
                 )
             }
-            SegmentDivider(ink)
-            CollectionSegment(
+            SourceTile(
                 label = "SERVER",
-                count = trackCount,
-                tint = serverSegmentTint,
-                labelColor = Color.Black,
-                countColor = Color.Black.copy(alpha = 0.72f),
-                shape = ChipShape,
+                countLabel = if (trackCount == 1) "1 song" else "$trackCount songs",
+                iconRes = R.drawable.home_source_server_3d,
+                glow = Color(0xFFC9E86B),
                 modifier = Modifier.weight(1f).hintAnchor("home.server"),
                 onClick = onOpenLibrary,
             )
@@ -634,7 +613,15 @@ private fun OutputBadge(
                 .background(Brush.verticalGradient(listOf(blueTop, blueBottom))),
             contentAlignment = Alignment.Center,
         ) {
-            if (dac) {
+            val imagePath = device.imagePath
+            if (imagePath != null) {
+                AsyncImage(
+                    model = File(imagePath),
+                    contentDescription = device.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else if (dac) {
                 UsbMark(tint = Color.White, size = 22.dp)
             } else {
                 Icon(
@@ -664,6 +651,7 @@ private fun OutputBadge(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    UsbMark(tint = muted, size = 13.dp)
                     Text(
                         text = source ?: if (usb == null) "USB AUDIO" else "PCM",
                         color = if (usb == null) muted else DacInk,
@@ -1044,7 +1032,11 @@ private fun formatSlices(counts: Map<String, Int>): List<Pair<String, Int>> {
     return slices
 }
 
-/** Flat ring with a minimum wedge per non-zero slice, so tiny shares stay visible. */
+/**
+ * Concentric multi-ring donut: one ring per storage source (SERVER, LOCAL, CACHE, IMAGES),
+ * each with a faint full-circle track and a rounded coloured arc starting at 12 o'clock.
+ * The centre carries the total used; the existing 2x2 legend below names the rings.
+ */
 @Composable
 private fun StorageDonut(
     shares: List<Float>,
@@ -1054,35 +1046,38 @@ private fun StorageDonut(
     muted: Color,
     modifier: Modifier = Modifier,
 ) {
-    val sweeps = remember(shares) { ringSweeps(shares) }
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = size.minDimension * 0.17f
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            val topLeft = Offset(stroke / 2f, stroke / 2f)
-            drawArc(
-                color = ink.copy(alpha = 0.08f),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(stroke),
-            )
-            var start = -90f
-            sweeps.forEachIndexed { index, sweep ->
+            val rings = 4
+            val d = size.minDimension
+            val stroke = d * 0.046f
+            val gap = d * 0.023f
+            val outerPad = stroke / 2f + d * 0.018f
+            var radius = d / 2f - outerPad
+            for (i in 0 until rings) {
+                val color = colors.getOrElse(i) { ink }
+                val share = shares.getOrElse(i) { 0f }.coerceIn(0f, 100f)
+                val sweep = if (share > 0.05f) maxOf(share * 3.6f, 7f).coerceAtMost(359.5f) else 0f
+                // Faint complete track for this source.
+                drawCircle(
+                    color = color.copy(alpha = 0.16f),
+                    radius = radius,
+                    style = Stroke(width = stroke),
+                )
                 if (sweep > 0f) {
+                    val topLeft = Offset(center.x - radius, center.y - radius)
+                    val arcSize = Size(radius * 2f, radius * 2f)
                     drawArc(
-                        color = colors.getOrElse(index) { ink },
-                        startAngle = start,
+                        color = color,
+                        startAngle = -90f,
                         sweepAngle = sweep,
                         useCenter = false,
                         topLeft = topLeft,
                         size = arcSize,
-                        style = Stroke(stroke),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
                     )
-                    start += sweep
                 }
+                radius -= stroke + gap
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1378,17 +1373,6 @@ private fun StorageShareBar(
 }
 
 /** Minimum 3° per non-zero slice, remaining angle split by share. */
-private fun ringSweeps(shares: List<Float>): List<Float> {
-    val active = shares.count { it > 0.0001f }
-    if (active == 0) return shares.map { 0f }
-    val minSweep = 3f
-    val flexible = (360f - minSweep * active).coerceAtLeast(0f)
-    val sum = shares.filter { it > 0.0001f }.sum().coerceAtLeast(0.0001f)
-    return shares.map { share ->
-        if (share <= 0.0001f) 0f else minSweep + flexible * (share / sum)
-    }
-}
-
 @Composable
 private fun StorageMeterRow(
     label: String,
@@ -1756,61 +1740,74 @@ private fun pillFill(tint: Color): Color = saturate(tint, PILL_SATURATION)
 /** A thin lighter edge, so the pill reads as a raised shape. */
 private fun pillEdge(tint: Color): Color = lerp(pillFill(tint), Color.White, 0.22f)
 
+/**
+ * One source door on the collection card. A matte dark glass tile with a soft source-coloured
+ * glow at the top, the large 3D icon as the hero, then the label and count. No solid neon
+ * slabs and no tiny icon discs — the icons sit directly on the frosted tile.
+ */
 @Composable
-private fun SegmentDivider(ink: Color) {
-    Box(
-        Modifier
-            .padding(horizontal = 4.dp)
-            .width(1.dp)
-            .height(44.dp)
-            .background(ink.copy(alpha = 0.14f))
-    )
-}
-
-@Composable
-internal fun CollectionSegment(
+private fun SourceTile(
     label: String,
-    count: Int,
-    tint: Color,
-    labelColor: Color,
-    countColor: Color,
-    shape: Shape,
-    onClick: () -> Unit,
+    countLabel: String,
+    iconRes: Int,
+    glow: Color,
     modifier: Modifier = Modifier,
-    countLabel: String? = null,
-    leading: (@Composable () -> Unit)? = null,
+    wideIcon: Boolean = false,
+    onClick: () -> Unit,
 ) {
     val dark = LocalDarkTheme.current
-    val chip = chipColors(tint, dark, transparency = LocalPillTransparency.current)
+    val chrome = LocalChrome.current
+    val shape = RoundedCornerShape(20.dp)
+    val base = if (dark) Color(0xFF1B1D22) else Color(0xFFFFFFFF)
+    val labelColor = chrome.ink
+    val countColor = labelColor.copy(alpha = 0.58f)
     Column(
         modifier = modifier
-            .height(64.dp)
-            .clip(ChipShape)
-            .pillBlur()
-            .background(chip.fill)
+            .height(98.dp)
+            .matteShadow(shape, 8.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        glow.copy(alpha = if (dark) 0.36f else 0.26f),
+                        glow.copy(alpha = if (dark) 0.12f else 0.08f),
+                        base.copy(alpha = if (dark) 0.95f else 0.97f),
+                    )
+                )
+            )
+            .border(1.dp, glow.copy(alpha = if (dark) 0.46f else 0.38f), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 4.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .padding(horizontal = if (wideIcon) 4.dp else 16.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            leading?.invoke()
-            Text(
-                text = label,
-                color = chip.ink,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
-                maxLines = 1,
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
             )
         }
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = countLabel ?: if (count == 1) "1 song" else "$count songs",
-            color = chip.ink.copy(alpha = 0.8f),
-            style = MaterialTheme.typography.bodyMedium,
+            text = label,
+            color = labelColor,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            maxLines = 1,
+        )
+        Text(
+            text = countLabel,
+            color = countColor,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
             maxLines = 1,
         )
     }
@@ -1828,13 +1825,8 @@ private fun TopTenHeader(
     onToggle: () -> Unit,
     dark: Boolean,
 ) {
-    // The chevron sits inside the chip, so it uses the chip's ink; with artwork behind the
-    // chip the label switches to white instead.
-    val ink = if (dark) {
-        Color.White.copy(alpha = 0.78f)
-    } else {
-        Color(0xFF15171B).copy(alpha = 0.72f)
-    }
+    // The chevron sits inside the chip, so it uses the chip's ink.
+    val ink = LocalChrome.current.ink.copy(alpha = if (dark) 0.78f else 0.72f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1921,8 +1913,10 @@ internal fun HomeSectionPill(
     val artwork = com.dubtonic.app.ui.chrome.LocalPlayingArtwork.current
     val titleFade = 1f - LocalTitleTransparency.current.coerceIn(0f, 0.9f)
     val subtitleFade = 1f - LocalSubtitleTransparency.current.coerceIn(0f, 0.9f)
-    val ink = (if (dark) Color.White.copy(alpha = 0.94f) else Color.Black)
-        .copy(alpha = (if (dark) 0.94f else 1f) * titleFade)
+    val themeInk = LocalChrome.current.ink
+    val ink = themeInk.copy(
+        alpha = themeInk.alpha * (if (dark) 0.94f else 1f) * titleFade,
+    )
     val charcoalGlass = charcoal && dark && albumTint == null
     val matchAlbum = albumTint != null && dark
     val glass = (1f - LocalPillTransparency.current).coerceIn(0.05f, 1f) *

@@ -77,6 +77,14 @@ class StreamUrlResolver @Inject constructor(
         if (privacyBlocksNetwork()) {
             throw IOException(PrivacyGateInterceptor.PRIVACY_MESSAGE)
         }
+        if (!connectivity.isOnline()) {
+            throw IOException("No internet connection for YouTube Music")
+        }
+        if (connectivity.current().isMetered &&
+            !settings.settings.value.network.allowMeteredStreaming
+        ) {
+            throw IOException("Metered streaming is disabled in settings")
+        }
         val stream = try {
             youtube.resolveBlocking(videoId)
         } catch (error: Exception) {

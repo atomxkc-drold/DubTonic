@@ -422,6 +422,20 @@ class HomeViewModel @Inject constructor(
         play(tracks.value.filter { it.isFavorite }, shuffle = true)
     }
 
+    /**
+     * Secret behind a five-second hold on the settings gear: a shuffled "Lucky dip" of
+     * liked songs, falling back to the whole library when nothing is liked yet.
+     */
+    fun playLuckyDip(): String {
+        val library = tracks.value
+        if (library.isEmpty()) return "Nothing in the library yet"
+        val liked = library.filter { it.isFavorite }
+        val pick = if (liked.isNotEmpty()) liked else library
+        play(pick, shuffle = true)
+        return if (liked.isNotEmpty()) "Lucky dip · ${liked.size} liked songs"
+        else "Lucky dip · shuffling ${library.size} songs"
+    }
+
     /** New Release Mix tile: the most recently added songs. */
     fun playRecent() {
         play(tracks.value.sortedByDescending { it.addedAtMs }.take(30), shuffle = false)

@@ -255,7 +255,7 @@ fun CreatePlaylistForm(
                 onCheckedChange = { autofill = it },
                 enabled = maxSongs > 0,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color(0xFF0B0F0E),
+                    checkedThumbColor = chrome.accentInk,
                     checkedTrackColor = chrome.accent,
                     uncheckedThumbColor = chrome.muted,
                     uncheckedTrackColor = chrome.ink.copy(alpha = 0.16f),
@@ -360,7 +360,7 @@ fun CreatePlaylistForm(
                     checked = push,
                     onCheckedChange = { push = it },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF0B0F0E),
+                        checkedThumbColor = chrome.accentInk,
                         checkedTrackColor = chrome.accent,
                         uncheckedThumbColor = chrome.muted,
                         uncheckedTrackColor = chrome.ink.copy(alpha = 0.16f),
@@ -465,12 +465,12 @@ fun SpringPill(
             Icon(
                 imageVector = Icons.Filled.Add,
                 contentDescription = null,
-                tint = if (enabled) Color(0xFF0B0F0E) else chrome.muted,
+                tint = if (enabled) chrome.accentInk else chrome.muted,
                 modifier = Modifier.size(18.dp),
             )
             Text(
                 text = label.uppercase(),
-                color = if (enabled) Color(0xFF0B0F0E) else chrome.muted,
+                color = if (enabled) chrome.accentInk else chrome.muted,
                 style = MaterialTheme.typography.labelLarge,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,

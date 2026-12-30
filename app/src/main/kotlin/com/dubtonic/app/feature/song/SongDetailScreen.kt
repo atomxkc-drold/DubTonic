@@ -3,8 +3,6 @@ package com.dubtonic.app.feature.song
 import androidx.activity.compose.BackHandler
 
 import android.net.Uri
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -65,7 +63,6 @@ import androidx.lifecycle.viewModelScope
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.remote.SubsonicUrls
 import com.dubtonic.app.domain.repository.MusicRepository
-import com.dubtonic.app.domain.repository.SettingsRepository
 import com.dubtonic.app.domain.settings.ScrollBlurMode
 import com.dubtonic.app.feature.detail.DetailArtwork
 import com.dubtonic.app.feature.detail.DetailPlayButton
@@ -87,9 +84,7 @@ import com.dubtonic.app.ui.chrome.StickyBarEstimate
 import com.dubtonic.app.ui.chrome.StickyTopBar
 import com.dubtonic.app.ui.chrome.captureStickyBackdrop
 import com.dubtonic.app.ui.chrome.rememberStickyBackdropLayer
-import com.dubtonic.app.ui.image.AlbumPaletteRepository
 import com.dubtonic.app.ui.icons.PlayerIcons
-import com.dubtonic.app.ui.theme.inkOn
 import com.dubtonic.app.ui.theme.ratingColor
 import com.dubtonic.app.ui.theme.ratingLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -107,8 +102,6 @@ class SongDetailViewModel @Inject constructor(
     private val repository: MusicRepository,
     private val urls: SubsonicUrls,
     private val connection: PlaybackConnection,
-    private val paletteRepository: AlbumPaletteRepository,
-    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     private val trackId = MutableStateFlow("")
@@ -125,11 +118,6 @@ class SongDetailViewModel @Inject constructor(
     }
 
     fun artUri(coverArtId: String?): Uri? = artworkUri(urls, coverArtId)
-
-    /** The cover's dominant colour, used as the technical card's fill. */
-    suspend fun albumColor(coverArtId: String?): Color = paletteRepository
-        .colorsFor(artUri(coverArtId), settingsRepository.settings.value.ui.albumColorMode)
-        .primary
 
     /** Queues just this song unless it already owns the queue. */
     fun play() {
@@ -197,22 +185,15 @@ fun SongDetailScreen(
     val isCurrent = track?.isPlayedAs(playback.trackId) == true ||
         playback.trackId == trackId && trackId.isNotBlank()
 
-    // Technical card: the album cover decides the fill, the fill decides the ink.
+    // Technical card uses the same matte-glass fill as the text pills on Now Playing.
     val techShape = RoundedCornerShape(20.dp)
-    var techColor by remember {
-        mutableStateOf(chrome.ink.copy(alpha = 0.12f).compositeOver(chrome.base))
+    val matte = if (chrome.dark) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        Color.White.copy(alpha = 0.72f)
     }
-    LaunchedEffect(track?.coverArtId) {
-        track?.coverArtId?.let { id ->
-            techColor = runCatching { viewModel.albumColor(id) }.getOrDefault(techColor)
-        }
-    }
-    val cardColor by animateColorAsState(
-        targetValue = techColor,
-        animationSpec = tween(600),
-        label = "technicalCard",
-    )
-    val cardInk = inkOn(cardColor)
+    val cardColor = matte.compositeOver(chrome.base).copy(alpha = if (chrome.dark) 0.94f else 0.92f)
+    val cardInk = if (chrome.dark) chrome.ink else Color.Black
 
     Box(Modifier.fillMaxSize().background(chrome.base)) {
         Box(Modifier.fillMaxSize().captureStickyBackdrop(backdrop, stickyBar)) {

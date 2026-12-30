@@ -57,14 +57,15 @@ class NowPlayingLayoutTest {
     fun `seekbar and favorite styles fall back to their first choice`() {
         val fallback = NowPlayingLayout(seekStyle = "NOPE", favoriteStyle = "NOPE").normalized()
         assertEquals("WAVEFORM", fallback.seekStyle)
-        assertEquals("HEART", fallback.favoriteStyle)
+        assertEquals("THUMBS_UP", fallback.favoriteStyle)
+        assertEquals("THUMBS_UP", NowPlayingLayout().favoriteStyle)
 
         val chosen = NowPlayingLayout(
             seekStyle = "BARS",
-            favoriteStyle = "THUMBS_UP",
+            favoriteStyle = "HEART",
         ).normalized()
         assertEquals("BARS", chosen.seekStyle)
-        assertEquals("THUMBS_UP", chosen.favoriteStyle)
+        assertEquals("HEART", chosen.favoriteStyle)
     }
 
     @Test

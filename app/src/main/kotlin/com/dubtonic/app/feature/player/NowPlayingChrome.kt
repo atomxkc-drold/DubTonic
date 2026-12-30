@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1061,53 +1062,17 @@ internal fun LocalTechDialog(local: LocalTrack, onDismiss: () -> Unit) {
         local.bitrateKbps?.let { add("Bitrate" to "$it kbps") }
         local.sampleRateHz?.let { add("Sample rate" to sampleRateLabel(it)) }
         local.bitsPerSample?.let { add("Bit depth" to "$it bit") }
+        local.album.takeIf { it.isNotBlank() }?.let { add("Album" to it) }
+        if (local.durationMs > 0) add("Duration" to clock(local.durationMs))
         add("Source" to "On this device")
         add("Size" to "${local.sizeBytes / (1024 * 1024)} MB")
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MenuBackground,
-        titleContentColor = Color.White,
-        textContentColor = Color.White.copy(alpha = 0.8f),
-        title = {
-            Column {
-                Text(local.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = listOf(local.artist, local.album).filter { it.isNotBlank() }
-                        .joinToString(" · ").ifBlank { "On this device" },
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.6f),
-                )
-            }
-        },
-        text = {
-            Column {
-                rows.forEach { (label, value) ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            label,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color.White.copy(alpha = 0.55f),
-                        )
-                        Text(
-                            value,
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color.White.copy(alpha = 0.9f),
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = Color.White.copy(alpha = 0.85f))
-            }
-        },
+    TechReadoutDialog(
+        title = local.title,
+        subtitle = listOf(local.artist, local.album).filter { it.isNotBlank() }
+            .joinToString(" · ").ifBlank { "On this device" },
+        rows = rows,
+        onDismiss = onDismiss,
     )
 }
 
@@ -1133,6 +1098,7 @@ internal fun TrackTechDialog(track: Track?, onDismiss: () -> Unit) {
             add("Size" to "${it / (1024 * 1024)} MB")
         }
         track.replayGainTrackDb?.let { add("ReplayGain" to "${"%.1f".format(it)} dB") }
+        track.album.takeIf { it.isNotBlank() }?.let { add("Album" to it) }
         add("Duration" to clock(track.durationMs))
         track.trackNumber?.let { add("Track" to it.toString()) }
         track.discNumber?.let { add("Disc" to it.toString()) }
@@ -1158,19 +1124,43 @@ internal fun TrackTechDialog(track: Track?, onDismiss: () -> Unit) {
             )
         }
     }
+    TechReadoutDialog(
+        title = track.title,
+        subtitle = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
+        rows = rows,
+        onDismiss = onDismiss,
+    )
+}
+
+/** Shared matte-glass read-out dialog for server and local tracks. */
+@Composable
+private fun TechReadoutDialog(
+    title: String,
+    subtitle: String,
+    rows: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+) {
+    val chrome = LocalChrome.current
+    val matte = if (chrome.dark) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        Color.White.copy(alpha = 0.72f)
+    }
+    // Composite over the theme base so the card stays matte-glass but nearly opaque.
+    val fill = matte.compositeOver(chrome.base).copy(alpha = if (chrome.dark) 0.94f else 0.92f)
+    val ink = if (chrome.dark) Color.White else Color.Black
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MenuBackground,
-        titleContentColor = Color.White,
-        textContentColor = Color.White.copy(alpha = 0.8f),
+        containerColor = fill,
+        titleContentColor = ink,
+        textContentColor = ink.copy(alpha = 0.8f),
         title = {
             Column {
-                Text(track.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = ink)
                 Text(
-                    text = listOf(track.artist, track.album).filter { it.isNotBlank() }
-                        .joinToString(" · "),
+                    text = subtitle,
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = ink.copy(alpha = 0.6f),
                 )
             }
         },
@@ -1185,13 +1175,13 @@ internal fun TrackTechDialog(track: Track?, onDismiss: () -> Unit) {
                             label,
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = Color.White.copy(alpha = 0.55f),
+                            color = ink.copy(alpha = 0.55f),
                         )
                         Text(
                             value,
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = ink.copy(alpha = 0.9f),
                         )
                     }
                 }
@@ -1199,13 +1189,11 @@ internal fun TrackTechDialog(track: Track?, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color.White.copy(alpha = 0.85f))
+                Text("Close", color = ink.copy(alpha = 0.85f))
             }
         },
     )
 }
-
-internal val MenuBackground = Color(0xFF16171B)
 
 internal fun subtitle(artist: String, album: String): String = when {
     artist.isBlank() && album.isBlank() -> " "

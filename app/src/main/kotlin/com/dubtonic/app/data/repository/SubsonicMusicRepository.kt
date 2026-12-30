@@ -280,11 +280,15 @@ class SubsonicMusicRepository @Inject constructor(
         playlistId: String,
         trackIds: List<String>,
     ): PlaylistAddOutcome {
-        // The UI can hand over canonical ids now; playlist entries are keyed by the Subsonic
-        // row, so translate first and drop local-only songs the entries table cannot hold.
-        // On-device files have their own row in the tracks table, so they go in by that id.
+        // The UI can hand over canonical ids now; playlist entries are keyed by a concrete
+        // tracks-table row, so translate first: server id when the song is on the server,
+        // otherwise the on-device file's own row id.
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
         val resolved = trackIds.mapNotNull { id ->
-            resolveSubsonicId(id) ?: id.takeIf { trackDao.byId(it) != null }
+            resolveSubsonicId(id)
+                ?: index.canonicalOf(id)?.let(index::localSourceKeyOf)?.takeIf { trackDao.byId(it) != null }
+                ?: id.takeIf { trackDao.byId(it) != null }
         }.distinct()
         if (playlistDao.byId(playlistId) == null) {
             return PlaylistAddOutcome(missingPlaylist = true)
@@ -293,7 +297,7 @@ class SubsonicMusicRepository @Inject constructor(
     }
 
     override suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
-        val resolved = resolveSubsonicId(trackId) ?: trackId
+        val resolved = resolveRowId(trackId) ?: trackId
         playlistDao.removeTrack(playlistId, resolved)
     }
 
@@ -602,6 +606,9 @@ class SubsonicMusicRepository @Inject constructor(
     override suspend fun resolvePlayback(mediaId: String): AppResult<PlaybackResolution> {
         // YouTube Music: the queue stores a stable video id, and the resolver asks the
         // InnerTube player endpoint for a fresh, expiring audio URL when ExoPlayer opens it.
+        // Connectivity (offline, metered, privacy) is checked at open time in StreamUrlResolver
+        // so a queued video still lands in the player; an offline start parks and resumes
+        // when the network returns instead of disappearing from the queue.
         AudioSourceType.youtubeVideoId(mediaId)?.let { videoId ->
             return AppResult.Success(
                 PlaybackResolution(
@@ -1159,11 +1166,10 @@ class SubsonicMusicRepository @Inject constructor(
         canonicalLibrary.ensureLoaded()
         val index = canonicalLibrary.index.value
         val canonicalId = index.canonicalOf(trackId)
-        val subsonicId = canonicalId?.let(index::subsonicIdOf)
-            ?: trackId.takeIf { it.isSubsonicSourceKey() }
-        if (subsonicId != null) trackDao.setFavorite(subsonicId, favorite)
-        // On-device files are stored under their own id, so favourite that row directly.
-        else trackDao.setFavorite(trackId, favorite)
+        // Resolve the actual tracks-table row: server row for server songs, the local file's
+        // own row for on-device songs (even when the caller handed over the canonical id).
+        val rowId = resolveRowId(trackId)
+        if (rowId != null) trackDao.setFavorite(rowId, favorite) else trackDao.setFavorite(trackId, favorite)
         if (canonicalId != null) canonicalLibrary.setFavorite(canonicalId, favorite)
         // Download-favourites: a starred song is kept on the phone without a second tap.
         if (favorite && settings.settings.value.ui.downloadFavorites) {
@@ -1178,7 +1184,7 @@ class SubsonicMusicRepository @Inject constructor(
         val subsonicId = resolveSubsonicId(trackId)
         if (subsonicId == null) {
             // On-device files exist only on this phone, so their rating stays local.
-            trackDao.setRating(trackId, halves)
+            trackDao.setRating(resolveRowId(trackId) ?: trackId, halves)
             return
         }
         val previous = trackDao.byId(subsonicId)?.rating ?: 0
@@ -1463,6 +1469,20 @@ class SubsonicMusicRepository @Inject constructor(
         val canonicalId = index.canonicalOf(trackId)
         return canonicalId?.let(index::subsonicIdOf)
             ?: trackId.takeIf { it.isSubsonicSourceKey() }
+    }
+
+    /**
+     * Resolves a raw or canonical id to the concrete tracks-table row: server row first,
+     * then a linked on-device file's own row, then a direct row id (YouTube/local/YTM rows).
+     */
+    private suspend fun resolveRowId(trackId: String): String? {
+        canonicalLibrary.ensureLoaded()
+        val index = canonicalLibrary.index.value
+        val canonicalId = index.canonicalOf(trackId)
+        return canonicalId?.let(index::subsonicIdOf)
+            ?: canonicalId?.let(index::localSourceKeyOf)?.takeIf { trackDao.byId(it) != null }
+            ?: trackId.takeIf { it.isSubsonicSourceKey() }
+            ?: trackId.takeIf { trackDao.byId(it) != null }
     }
 
     private fun String.isSubsonicSourceKey(): Boolean =

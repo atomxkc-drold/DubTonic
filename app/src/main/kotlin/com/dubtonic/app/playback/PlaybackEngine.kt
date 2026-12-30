@@ -11,8 +11,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.dubtonic.app.core.model.AudioSourceType
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.connectivity.ConnectivityMonitor
+import com.dubtonic.app.data.remote.youtube.YoutubeStreamResolver
 import com.dubtonic.app.domain.settings.EqualizerSettings
 import com.dubtonic.app.domain.repository.SettingsRepository
 import com.dubtonic.app.playback.audio.AudioLevelTap
@@ -43,6 +45,7 @@ class PlaybackEngine @Inject constructor(
     private val audioLevelTap: AudioLevelTap,
     private val dataSourceFactory: DataSource.Factory,
     private val streamFallback: StreamPlaybackFallback,
+    private val youtubeStreams: YoutubeStreamResolver,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var settingsJob: Job? = null
@@ -50,6 +53,7 @@ class PlaybackEngine @Inject constructor(
     private var consecutiveErrors = 0
     private var currentTrack: Track? = null
     private var eqProcessor: ParametricEqProcessor? = null
+    private var waitingForNetwork = false
 
     val player: ExoPlayer
         get() = checkNotNull(exoPlayer) { "PlaybackEngine.ensureCreated() was not called" }
@@ -155,12 +159,30 @@ class PlaybackEngine @Inject constructor(
                         if (!enabled) audioLevelTap.clear()
                     }
             }
+            launch {
+                // A stream that failed while offline parks the queue instead of skipping
+                // through every song; resume it as soon as the network is back.
+                connectivity.observe()
+                    .map { it.online }
+                    .distinctUntilChanged()
+                    .collect { online ->
+                        if (online && waitingForNetwork) {
+                            waitingForNetwork = false
+                            val player = exoPlayer ?: return@collect
+                            consecutiveErrors = 0
+                            player.prepare()
+                            player.play()
+                        }
+                    }
+            }
         }
     }
 
     fun onTrackChanged(track: Track?) {
         // A previous track's fallback must not leak into the next song.
         streamFallback.preferOriginal = false
+        consecutiveErrors = 0
+        waitingForNetwork = false
         currentTrack = track
         replayGain.onTrack(track)
     }
@@ -187,7 +209,22 @@ class PlaybackEngine @Inject constructor(
      */
     fun onPlaybackError(error: PlaybackException) {
         val player = exoPlayer ?: return
+        // No network: hold the current song instead of burning through the queue with
+        // errors. The connectivity collector above resumes it when the link returns.
+        if (!connectivity.isOnline()) {
+            waitingForNetwork = true
+            consecutiveErrors = 0
+            player.pause()
+            return
+        }
+        waitingForNetwork = false
         consecutiveErrors += 1
+
+        // A cached googlevideo URL may have expired or been tied to the old network; drop it
+        // so the retry asks InnerTube for a fresh stream instead of failing on the same URL.
+        AudioSourceType.youtubeVideoId(player.currentMediaItem?.mediaId)?.let { videoId ->
+            runCatching { youtubeStreams.forget(videoId) }
+        }
 
         when {
             consecutiveErrors == 1 -> player.prepare()
@@ -210,6 +247,7 @@ class PlaybackEngine @Inject constructor(
 
     fun onPlaybackSuccess() {
         consecutiveErrors = 0
+        waitingForNetwork = false
         streamFallback.preferOriginal = false
     }
 

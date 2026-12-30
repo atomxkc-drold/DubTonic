@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,8 +84,21 @@ import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.R
 import com.dubtonic.app.data.remote.SubsonicUrls
 import com.dubtonic.app.data.remote.validated
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
 import com.dubtonic.app.domain.settings.ScrollBlurMode
 import com.dubtonic.app.domain.settings.UiSettings
+import com.dubtonic.app.feature.library.CompactListRow
+import com.dubtonic.app.feature.library.DetailedListRow
+import com.dubtonic.app.feature.library.ListCard
+import com.dubtonic.app.feature.library.ListDetailedCard
+import com.dubtonic.app.feature.library.ListGridTile
+import com.dubtonic.app.feature.library.ListPlayBadge
+import com.dubtonic.app.feature.library.ScrollToPlayingButton
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
+import com.dubtonic.app.feature.library.listRowIndexFor
 import com.dubtonic.app.domain.repository.ArtistProfileRepository
 import com.dubtonic.app.domain.repository.MusicRepository
 import com.dubtonic.app.domain.repository.SettingsRepository
@@ -185,7 +200,24 @@ class ArtistDetailViewModel @Inject constructor(
         } else if (id.isBlank()) {
             null
         } else {
-            artists.firstOrNull { it.id == id }
+            // Server-backed artists live in the artists table. YouTube Music rows carry the
+            // channel browse id instead, and local-only rows may never be synced into that
+            // table, so fall back to the name on their tracks rather than showing "Unknown".
+            artists.firstOrNull { it.id == id } ?: run {
+                val mine = (library + local).filter { it.artistId == id }
+                mine.firstOrNull { it.artist.isNotBlank() }?.let { track ->
+                    Artist(
+                        id = id,
+                        name = track.artist.trim(),
+                        albumCount = mine.mapNotNull { it.albumId?.takeIf(String::isNotBlank) }
+                            .distinct()
+                            .size,
+                        coverArtId = mine.firstNotNullOfOrNull {
+                            it.coverArtId?.takeIf(String::isNotBlank)
+                        },
+                    )
+                }
+            }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val tracks: StateFlow<List<Track>> = combine(
@@ -404,7 +436,15 @@ fun ArtistDetailScreen(
         )
 
         val body: @Composable (Modifier, PaddingValues) -> Unit = { listModifier, listPadding ->
+            val songsLayout = listLayoutFor(AppListCategory.SONGS)
+            val songsGridColumns = listGridColumnsFor(AppListCategory.SONGS)
+            val albumsLayout = listLayoutFor(AppListCategory.ALBUMS)
+            val albumsGridColumns = listGridColumnsFor(AppListCategory.ALBUMS)
+            val listState = rememberLazyListState()
+            val scope = rememberCoroutineScope()
+            val playingSongIndex = tracks.indexOfFirst { track -> track.isPlayedAs(playback.trackId) }
             LazyColumn(
+                state = listState,
                 modifier = listModifier,
                 contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -428,6 +468,31 @@ fun ArtistDetailScreen(
                         trackCount = tracks.size,
                         onPlayAll = { viewModel.playAll(shuffle = false) },
                         onShuffle = { viewModel.playAll(shuffle = true) },
+                        canScrollToPlaying = playingSongIndex >= 0,
+                        onScrollToPlaying = {
+                            if (playingSongIndex >= 0) {
+                                var lazyIndex = 1
+                                if (profile?.hasAnything == true) lazyIndex += 1
+                                if (albums.isNotEmpty()) {
+                                    lazyIndex += 1 + listRowIndexFor(
+                                        albums.lastIndex,
+                                        albumsLayout,
+                                        albumsGridColumns,
+                                    ) + 1
+                                }
+                                if (tracks.isNotEmpty()) {
+                                    lazyIndex += 1
+                                    lazyIndex += listRowIndexFor(
+                                        playingSongIndex,
+                                        songsLayout,
+                                        songsGridColumns,
+                                    )
+                                }
+                                scope.launch {
+                                    listState.animateScrollToItem(lazyIndex.coerceAtLeast(0))
+                                }
+                            }
+                        },
                     )
                 }
 
@@ -442,20 +507,32 @@ fun ArtistDetailScreen(
 
                 if (albums.isNotEmpty()) {
                     item { DetailSectionLabel("ALBUMS · ${albums.size}") }
-                    items(albums, key = { it.id }) { album ->
+                    listLayoutItems(
+                        items = albums,
+                        layout = albumsLayout,
+                        gridColumns = albumsGridColumns,
+                        itemKey = { album -> album.id },
+                    ) { album, rowLayout ->
                         ArtistAlbumRow(
                             album = album,
                             artwork = viewModel.artUri(album.coverArtId),
                             motion = motion,
                             onOpen = { onOpenAlbum(album.id) },
                             onPlay = { viewModel.playAlbum(album.id) },
+                            layout = rowLayout,
+                            gridColumns = albumsGridColumns,
                         )
                     }
                 }
 
                 if (tracks.isNotEmpty()) {
                     item { DetailSectionLabel("SONGS · ${tracks.size}") }
-                    items(tracks, key = { it.id }) { track ->
+                    listLayoutItems(
+                        items = tracks,
+                        layout = songsLayout,
+                        gridColumns = songsGridColumns,
+                        itemKey = { track -> track.id },
+                    ) { track, rowLayout ->
                         DetailTrackRow(
                             track = track,
                             artwork = viewModel.artUri(track.coverArtId),
@@ -470,6 +547,8 @@ fun ArtistDetailScreen(
                                 ?.let { id -> { onOpenAlbum(id) } },
                             onAddToPlaylist = { addToPlaylistIds = listOf(track.id) },
                             onOpenDetail = { onOpenSong(track.id) },
+                            layout = rowLayout,
+                            gridColumns = songsGridColumns,
                         )
                     }
                 }
@@ -653,6 +732,8 @@ private fun ArtistHero(
     trackCount: Int,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
+    canScrollToPlaying: Boolean = false,
+    onScrollToPlaying: () -> Unit = {},
 ) {
     val chrome = LocalChrome.current
     Column(
@@ -679,8 +760,12 @@ private fun ArtistHero(
             MetaCard { GlassPillText("$albumCount ALBUMS") }
             MetaCard { GlassPillText("$trackCount SONGS") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             DetailPlayButton(label = "Play all", onClick = onPlayAll)
+            ScrollToPlayingButton(
+                enabled = canScrollToPlaying,
+                onClick = onScrollToPlaying,
+            )
             GlassPill(onClick = onShuffle) {
                 GlassPillText("SHUFFLE")
             }
@@ -818,14 +903,134 @@ private fun StreamLinkRow(
 }
 
 @Composable
+private fun ArtistAlbumCover(
+    artwork: Uri?,
+    name: String,
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(14.dp),
+) {
+    val chrome = LocalChrome.current
+    if (artwork != null) {
+        coil3.compose.AsyncImage(
+            model = artwork,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = modifier.clip(shape),
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(chrome.ink.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = name.take(1).uppercase().ifBlank { "?" },
+                color = chrome.ink,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ArtistAlbumRow(
     album: Album,
     artwork: Uri?,
     motion: SpringSpecs,
     onOpen: () -> Unit,
     onPlay: () -> Unit,
+    layout: AppListLayout = AppListLayout.PILLS,
+    gridColumns: Int = 2,
 ) {
     val chrome = LocalChrome.current
+    if (layout != AppListLayout.PILLS) {
+        val subtitle = listOfNotNull(
+            album.artist.takeIf { it.isNotBlank() },
+            album.year?.toString(),
+        ).joinToString(" · ")
+        val detail = listOfNotNull(
+            "${album.songCount} songs",
+            album.year?.toString()?.let { "$it release" },
+        ).joinToString(" · ")
+        when (layout) {
+            AppListLayout.PILLS -> Unit
+            AppListLayout.COMPACT_LIST -> CompactListRow(
+                title = album.name,
+                subtitle = subtitle,
+                onClick = onOpen,
+                leading = {
+                    ArtistAlbumCover(
+                        artwork = artwork,
+                        name = album.name,
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(9.dp),
+                    )
+                },
+                trailing = { ListPlayBadge(onPlay = onPlay, size = 28.dp) },
+            )
+            AppListLayout.DETAILED_LIST -> DetailedListRow(
+                title = album.name,
+                subtitle = subtitle,
+                detail = detail,
+                onClick = onOpen,
+                leading = {
+                    ArtistAlbumCover(
+                        artwork = artwork,
+                        name = album.name,
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                },
+                trailing = { ListPlayBadge(onPlay = onPlay, size = 32.dp) },
+            )
+            AppListLayout.CARDS -> ListCard(
+                title = album.name,
+                subtitle = subtitle,
+                onClick = onOpen,
+                onPlay = onPlay,
+                art = { modifier ->
+                    ArtistAlbumCover(
+                        artwork = artwork,
+                        name = album.name,
+                        modifier = modifier,
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                },
+            )
+            AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+                title = album.name,
+                subtitle = subtitle,
+                detail = detail,
+                onClick = onOpen,
+                leading = {
+                    ArtistAlbumCover(
+                        artwork = artwork,
+                        name = album.name,
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(18.dp),
+                    )
+                },
+                trailing = { ListPlayBadge(onPlay = onPlay, size = 36.dp) },
+            )
+            AppListLayout.GRID -> ListGridTile(
+                title = album.name,
+                subtitle = subtitle,
+                onClick = onOpen,
+                onPlay = onPlay,
+                showSubtitle = gridColumns <= 3,
+                art = { modifier ->
+                    ArtistAlbumCover(
+                        artwork = artwork,
+                        name = album.name,
+                        modifier = modifier,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                },
+            )
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -161,6 +161,31 @@ internal fun SpeakerJamMascot(
 
         }
 
+        // A short, slack cable links the two cabinets. It shares the cabinet transform and
+        // tucks its ends behind the image, so it reads as plugged into both without shouting.
+        Canvas(Modifier.fillMaxSize().graphicsLayer(speakerLayer)) {
+            val imgH = SpeakerImageHeight.toPx()
+            val imgW = imgH * SPEAKER_ASPECT
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val left = Offset(cx - imgW * 0.075f, cy + imgH * 0.325f)
+            val right = Offset(cx + imgW * 0.068f, cy + imgH * 0.329f)
+            val sag = imgH * 0.11f
+            val cord = Path().apply {
+                moveTo(left.x, left.y)
+                cubicTo(
+                    left.x + imgW * 0.02f, left.y + sag,
+                    right.x - imgW * 0.02f, right.y + sag,
+                    right.x, right.y,
+                )
+            }
+            drawPath(
+                path = cord,
+                color = chrome.muted.copy(alpha = 0.62f),
+                style = Stroke(width = 1.15.dp.toPx(), cap = StrokeCap.Round),
+            )
+        }
+
         Image(
             painter = painterResource(R.drawable.home_speaker_pair),
             contentDescription = null,

@@ -39,6 +39,7 @@ import com.dubtonic.app.feature.artist.ArtistDetailScreen
 import com.dubtonic.app.feature.home.HomeScreen
 import com.dubtonic.app.feature.library.LibraryScreen
 import com.dubtonic.app.feature.library.LibrarySection
+import com.dubtonic.app.feature.library.LocalListLayouts
 import com.dubtonic.app.feature.mix.MixDetailScreen
 import com.dubtonic.app.feature.player.NowPlayingScreen
 import com.dubtonic.app.feature.player.PlayerViewModel
@@ -51,8 +52,11 @@ import com.dubtonic.app.feature.soundpulse.SoundPulseScreen
 import com.dubtonic.app.feature.search.SearchScreen
 import com.dubtonic.app.feature.smart.SmartScreen
 import com.dubtonic.app.feature.youtube.YoutubeMusicScreen
+import com.dubtonic.app.ui.chrome.LocalBuiltInTheme
 import com.dubtonic.app.ui.chrome.LocalLibraryIdentity
 import com.dubtonic.app.ui.chrome.LocalPillTransparency
+import com.dubtonic.app.ui.chrome.LocalShadowStrength
+import com.dubtonic.app.ui.chrome.LocalShadowTint
 import com.dubtonic.app.ui.theme.SpringSpecs
 import kotlinx.serialization.Serializable
 
@@ -160,8 +164,12 @@ fun AppNavHost(
             ?.absolutePath
     }
 
+    // Built-in themes supply their own shadow tint/depth; an explicit user shadow colour
+    // still wins, while the Shadow amount slider keeps scaling the halo.
+    val builtInSpec = LocalBuiltInTheme.current
     CompositionLocalProvider(
         LocalPillTransparency provides ui.pillTransparency,
+        LocalListLayouts provides ui.listLayouts,
         com.dubtonic.app.ui.chrome.LocalAlbumArtBackground provides ui.albumArtBackground,
         com.dubtonic.app.ui.chrome.LocalAppBackdrop provides appBackdrop,
         com.dubtonic.app.ui.chrome.LocalCustomBackgroundPath provides customBackground,
@@ -171,9 +179,10 @@ fun AppNavHost(
         com.dubtonic.app.ui.chrome.LocalBackgroundTransparency provides ui.backgroundTransparency,
         com.dubtonic.app.ui.chrome.LocalLightBackgroundWhite provides ui.lightBackgroundWhite,
         com.dubtonic.app.ui.chrome.LocalShadowScale provides ui.shadowScale,
-        com.dubtonic.app.ui.chrome.LocalShadowTint provides ui.shadowTintArgb?.let {
+        LocalShadowTint provides (ui.shadowTintArgb?.let {
             androidx.compose.ui.graphics.Color(it)
-        },
+        } ?: builtInSpec?.shadowTint),
+        LocalShadowStrength provides (builtInSpec?.shadowStrength ?: 0.20f),
         LocalPulseSignal provides pulse,
         LocalScrollActivity provides scrollActivity,
         LocalPillBlur provides ui.pillBlurDp,

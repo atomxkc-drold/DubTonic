@@ -4,6 +4,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dubtonic.app.core.model.AudioSourceType
+import com.dubtonic.app.data.connectivity.ConnectivityMonitor
 import com.dubtonic.app.data.remote.youtube.YoutubeMood
 import com.dubtonic.app.data.remote.youtube.YoutubePlaylist
 import com.dubtonic.app.data.remote.youtube.YoutubeShelf
@@ -67,6 +68,7 @@ data class YoutubeUiState(
 class YoutubeViewModel @Inject constructor(
     private val repository: YoutubeMusicRepository,
     private val connection: PlaybackConnection,
+    private val connectivity: ConnectivityMonitor,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(YoutubeUiState(connected = repository.connected.value))
@@ -437,6 +439,16 @@ class YoutubeViewModel @Inject constructor(
         }
         searchJob = viewModelScope.launch {
             if (!immediate) delay(DEBOUNCE_MS)
+            if (!connectivity.isOnline()) {
+                _state.update {
+                    it.copy(
+                        searching = false,
+                        searchResults = emptyList(),
+                        notice = "You're offline — connect to search YouTube Music",
+                    )
+                }
+                return@launch
+            }
             _state.update { it.copy(searching = true) }
             val result = runCatching { repository.search(query) }
             _state.update {

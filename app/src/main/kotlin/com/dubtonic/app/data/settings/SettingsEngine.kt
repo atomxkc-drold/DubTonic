@@ -1,5 +1,7 @@
 package com.dubtonic.app.data.settings
 
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
 import com.dubtonic.app.domain.settings.AppSettings
 import com.dubtonic.app.domain.settings.AudioCodec
 import com.dubtonic.app.domain.settings.BufferProfile
@@ -10,6 +12,7 @@ import com.dubtonic.app.domain.settings.EqualizerBand
 import com.dubtonic.app.domain.settings.HomeShelfMode
 import com.dubtonic.app.domain.settings.HomeShelfOrder
 import com.dubtonic.app.domain.settings.LibrarySettings
+import com.dubtonic.app.domain.settings.ListLayoutSettings
 import com.dubtonic.app.domain.settings.NetworkSettings
 import com.dubtonic.app.domain.settings.PlaybackSettings
 import com.dubtonic.app.domain.settings.ReplayGainMode
@@ -211,6 +214,7 @@ object SettingsEngine {
         scrollMotionBlur = scrollBlurMode == ScrollBlurMode.MOTION,
         homeShelfOrder = homeShelfOrder.normalized(),
         homeShelfModes = homeShelfModes.normalized(),
+        listLayouts = listLayouts.normalized(),
         collapsedSettingsSections = collapsedSettingsSections
             .filter { it in SettingsSectionKeys.All }
             .distinct(),
@@ -264,6 +268,26 @@ object SettingsEngine {
         return keys.filter { it in known }
             .map { key -> key to (get(key)?.takeIf { it in modes } ?: HomeShelfMode.GRID.name) }
             .toMap()
+    }
+
+    /** Keeps only real list categories with real layout ids, and grid edges 2..4. */
+    private fun ListLayoutSettings.normalized(): ListLayoutSettings {
+        val categories = AppListCategory.All.map { it.key }.toSet()
+        val layoutIds = AppListLayout.All.map { it.key }.toSet()
+        return ListLayoutSettings(
+            layouts = layouts
+                .filterKeys { it in categories }
+                .mapValues { (_, value) -> value.trim().lowercase() }
+                .filterValues { it in layoutIds },
+            gridColumns = gridColumns
+                .filterKeys { it in categories }
+                .mapValues { (_, value) ->
+                    value.coerceIn(
+                        ListLayoutSettings.MIN_GRID_COLUMNS,
+                        ListLayoutSettings.MAX_GRID_COLUMNS,
+                    )
+                },
+        )
     }
 
     private fun LibrarySettings.normalized(): LibrarySettings = copy(

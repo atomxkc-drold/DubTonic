@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +80,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
+import com.dubtonic.app.feature.search.SearchHistoryStrip
+import com.dubtonic.app.feature.search.SearchHistoryViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import coil3.compose.AsyncImage
 import com.dubtonic.app.R
 import com.dubtonic.app.core.model.AudioSourceType
@@ -290,6 +297,7 @@ fun YoutubeMusicScreen(
                             onAddToQueue = viewModel::addToQueue,
                             onAddToPlaylist = viewModel::requestAddToPlaylist,
                             onWatch = { watchedVideo = it },
+                            playingTrackId = playback.trackId,
                         )
                     } else if (state.openMood != null) {
                         MoodBody(
@@ -1678,9 +1686,15 @@ private fun PlaylistBody(
     onAddToQueue: (YoutubeTrack) -> Unit,
     onAddToPlaylist: (YoutubeTrack) -> Unit,
     onWatch: (YoutubeTrack) -> Unit = {},
+    playingTrackId: String = "",
 ) {
+    val chrome = com.dubtonic.app.ui.chrome.LocalChrome.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val playingIndex = tracks.indexOfFirst { track ->
+        track.videoId == playingTrackId || track.mediaId == playingTrackId
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp)) {
-        val chrome = com.dubtonic.app.ui.chrome.LocalChrome.current
         val headerShape = RoundedCornerShape(24.dp)
         Row(
             modifier = Modifier
@@ -1754,6 +1768,16 @@ private fun PlaylistBody(
                         contentColor = Color.White,
                         dark = true,
                     )
+                    com.dubtonic.app.feature.library.ScrollToPlayingButton(
+                        enabled = playingIndex >= 0,
+                        onClick = {
+                            if (playingIndex >= 0) {
+                                scope.launch {
+                                    listState.animateScrollToItem(playingIndex.coerceAtLeast(0))
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -1766,6 +1790,7 @@ private fun PlaylistBody(
                 body = stringResource(R.string.youtube_playlist_empty_body),
             )
             else -> LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -1802,13 +1827,37 @@ private fun SearchBody(
     onAddToPlaylist: (YoutubeTrack) -> Unit,
     onWatch: (YoutubeTrack) -> Unit = {},
 ) {
+    val historyVm: SearchHistoryViewModel = hiltViewModel()
+    val searchHistory by historyVm.history.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         SearchField(
             value = state.query,
             onValueChange = onQueryChange,
-            onSubmit = onSubmit,
+            onSubmit = {
+                onSubmit()
+                historyVm.remember(state.query)
+            },
             onClear = onClear,
         )
+        if (state.query.isBlank()) {
+            SearchHistoryStrip(
+                history = searchHistory,
+                onPick = { term ->
+                    onQueryChange(term)
+                    onSubmit()
+                    historyVm.remember(term)
+                },
+                onClear = historyVm::clear,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        LaunchedEffect(state.query) {
+            val q = state.query.trim()
+            if (q.length >= 2) {
+                delay(1400)
+                historyVm.remember(q)
+            }
+        }
         Spacer(Modifier.height(8.dp))
         if (state.searching) {
             LoadingPanel()

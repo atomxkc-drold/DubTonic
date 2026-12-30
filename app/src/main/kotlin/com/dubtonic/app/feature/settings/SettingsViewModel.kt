@@ -20,10 +20,13 @@ import com.dubtonic.app.data.remote.SubsonicException
 import com.dubtonic.app.data.remote.SubsonicUrls
 import com.dubtonic.app.data.remote.validated
 import com.dubtonic.app.data.repository.YoutubeMusicRepository
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
 import com.dubtonic.app.domain.settings.AppSettings
 import com.dubtonic.app.domain.settings.SavedBackdrop
 import com.dubtonic.app.domain.settings.AlbumColorMode
 import com.dubtonic.app.domain.settings.AudioCodec
+import com.dubtonic.app.domain.settings.BuiltInTheme
 import com.dubtonic.app.domain.settings.HomeShelfMode
 import com.dubtonic.app.domain.settings.ScrollBlurMode
 import com.dubtonic.app.domain.settings.TimeMachineLens
@@ -39,6 +42,7 @@ import com.dubtonic.app.playback.AudioOutputMonitor
 import com.dubtonic.app.playback.BatteryStyle
 import com.dubtonic.app.playback.OutputDeviceProfile
 import com.dubtonic.app.playback.toMediaItem
+import com.dubtonic.app.ui.chrome.BuiltInThemes
 import com.dubtonic.app.ui.image.AlbumColors
 import com.dubtonic.app.ui.image.BackdropStore
 import com.dubtonic.app.ui.image.AlbumPaletteRepository
@@ -725,8 +729,56 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Theme preference: SYSTEM (automatic), LIGHT or DARK. */
-    fun setThemeMode(mode: String) = update {
-        it.copy(ui = it.ui.copy(themeMode = mode.uppercase()))
+    fun setThemeMode(mode: String) = update { current ->
+        val upper = mode.uppercase()
+        val fixed = BuiltInThemes.fixed(current.ui.builtInTheme)
+        // Fixed built-in themes own their appearance; switching to Automatic or the opposite
+        // mode drops back to Matte Frost instead of showing a mismatched palette.
+        val resetBuiltIn = fixed != null &&
+            (upper == "SYSTEM" || (upper == "DARK") != fixed.dark)
+        current.copy(
+            ui = current.ui.copy(
+                themeMode = upper,
+                builtInTheme = if (resetBuiltIn) {
+                    BuiltInTheme.MATTE_FROST
+                } else {
+                    current.ui.builtInTheme
+                },
+            ),
+        )
+    }
+
+    /**
+     * Selects a built-in palette. Fixed-appearance themes set the matching light/dark mode
+     * and clear any applied preset palette; layout and motion settings are left untouched.
+     */
+    fun applyBuiltInTheme(theme: BuiltInTheme) = update { current ->
+        val spec = BuiltInThemes.fixed(theme)
+        current.copy(
+            ui = current.ui.copy(
+                builtInTheme = theme,
+                themeMode = spec?.let { if (it.dark) "DARK" else "LIGHT" }
+                    ?: current.ui.themeMode,
+                appliedThemePresetId = null,
+                forcedPalette = null,
+            ),
+        )
+    }
+
+    fun setListLayout(category: AppListCategory, layout: AppListLayout) = update { current ->
+        current.copy(
+            ui = current.ui.copy(
+                listLayouts = current.ui.listLayouts.withLayout(category, layout),
+            ),
+        )
+    }
+
+    fun setListGridColumns(category: AppListCategory, columns: Int) = update { current ->
+        current.copy(
+            ui = current.ui.copy(
+                listLayouts = current.ui.listLayouts.withGridColumns(category, columns),
+            ),
+        )
     }
 
     fun setServiceCredential(service: String, value: String) = update { current ->
@@ -1160,6 +1212,7 @@ class SettingsViewModel @Inject constructor(
                         nowPlayingArtSize = preset.nowPlayingArtSize,
                         forcedPalette = preset.colors,
                         appliedThemePresetId = preset.id,
+                        builtInTheme = BuiltInTheme.MATTE_FROST,
                     ),
                 )
             }

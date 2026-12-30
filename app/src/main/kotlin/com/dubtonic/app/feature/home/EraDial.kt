@@ -9,6 +9,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import com.dubtonic.app.ui.chrome.CharcoalGlass
+import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.LocalPillTransparency
 import com.dubtonic.app.ui.chrome.pillOpacity
 import androidx.compose.foundation.background
@@ -422,7 +423,7 @@ private fun DialFocusCard(
             Icon(
                 Icons.Filled.PlayArrow,
                 contentDescription = null,
-                tint = Color(0xFF0B0F0E),
+                tint = LocalChrome.current.accentInk,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -544,14 +545,14 @@ private fun EraChip(
                     bucket.startYear > 0 -> bucket.label.removeSuffix("s")
                     else -> bucket.label
                 },
-                color = if (selected) Color(0xFF0B0F0E) else ink,
+                color = if (selected) LocalChrome.current.accentInk else ink,
                 style = MaterialTheme.typography.labelLarge,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = bucket.count.toString(),
-                color = if (selected) Color(0xFF0B0F0E).copy(alpha = 0.6f) else muted,
+                color = if (selected) LocalChrome.current.accentInk.copy(alpha = 0.6f) else muted,
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
             )

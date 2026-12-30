@@ -100,6 +100,7 @@ internal fun EqualizerSheet(
     onBandsChange: (List<EqualizerBand>) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    compatibilityBypass: Boolean = false,
 ) {
     val chrome = LocalChrome.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -134,6 +135,8 @@ internal fun EqualizerSheet(
     }
 
     fun applyPreset(preset: EqPreset) {
+        // Picking a preset should be audible straight away, even if the EQ was bypassed.
+        if (!settings.enabled) onEnabledChange(true)
         val next = draftBands.mapIndexed { index, band ->
             band.copy(gainDb = preset.gains.getOrElse(index) { 0f })
         }
@@ -141,6 +144,8 @@ internal fun EqualizerSheet(
     }
 
     fun updateBand(index: Int, gainDb: Float) {
+        // Moving a fader also switches the EQ in, so a drag is never silently ignored.
+        if (!settings.enabled) onEnabledChange(true)
         val next = currentDraft.mapIndexed { bandIndex, band ->
             if (bandIndex == index) band.copy(gainDb = gainDb) else band
         }
@@ -157,6 +162,7 @@ internal fun EqualizerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetGesturesEnabled = false,
         containerColor = Color.Transparent,
         contentColor = chrome.ink,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -193,7 +199,7 @@ internal fun EqualizerSheet(
                     ) {
                         MatteHeaderPill(text = "EQUALIZER", dark = chrome.dark)
                         MatteHeaderPill(
-                            text = if (settings.enabled) "ON" else "BYPASSED",
+                            text = if (settings.enabled && !compatibilityBypass) "ON" else "BYPASSED",
                             dark = chrome.dark,
                         )
                     }
@@ -219,10 +225,11 @@ internal fun EqualizerSheet(
                 title = "Enable equalizer",
                 checked = settings.enabled,
                 onCheckedChange = onEnabledChange,
-                caption = if (settings.enabled) {
-                    "Ten bands active in the live playback chain."
-                } else {
-                    "Bypassed. The curve below keeps your settings."
+                caption = when {
+                    compatibilityBypass ->
+                        "Audio compatibility mode is ON in Settings → Playback, which bypasses the equalizer. Turn it off to hear the EQ."
+                    settings.enabled -> "Ten bands active in the live playback chain."
+                    else -> "Bypassed. Picking a preset or moving a fader switches it on automatically."
                 },
             )
 
@@ -262,7 +269,7 @@ internal fun EqualizerSheet(
                 EqCurve(
                     bands = draftBands,
                     selectedBand = selectedBand,
-                    enabled = settings.enabled,
+                    enabled = settings.enabled && !compatibilityBypass,
                     onSelect = { selectedBand = it },
                     onPreviewGain = ::updateBand,
                     onCommit = { index, gain ->
@@ -336,7 +343,7 @@ internal fun EqualizerSheet(
                         BandFader(
                             band = band,
                             selected = selectedBand == index,
-                            enabled = settings.enabled,
+                            enabled = settings.enabled && !compatibilityBypass,
                             onPreviewGain = { gain -> updateBand(index, gain) },
                             onCommitGain = { gain ->
                                 updateBand(index, gain)

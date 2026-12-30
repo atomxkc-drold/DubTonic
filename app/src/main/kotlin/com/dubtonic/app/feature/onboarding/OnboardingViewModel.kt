@@ -60,6 +60,7 @@ data class OnboardingUiState(
  */
 data class OnboardingBackdrop(
     val url: String?,
+    val title: String,
     val artist: String,
     val album: String,
 ) {
@@ -67,8 +68,9 @@ data class OnboardingBackdrop(
         /** Bundled blurred cover, used until the library has an album to draw from. */
         val Fallback = OnboardingBackdrop(
             url = null,
-            artist = "Knotti \$lim",
-            album = "\$lim",
+            title = "Mesmerize Me",
+            artist = "The Unlikely Candidates",
+            album = "Steady As It Gets",
         )
     }
 }
@@ -147,6 +149,7 @@ class OnboardingViewModel @Inject constructor(
             lastBackdropKey = picked.first.backdropKey()
             _backdrop.value = OnboardingBackdrop(
                 url = picked.second,
+                title = picked.first.title,
                 artist = picked.first.artist,
                 album = picked.first.album,
             )

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.LocalDarkTheme
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -172,6 +173,7 @@ fun HomeScreen(
     }
 
     val dark = LocalDarkTheme.current
+    val chrome = LocalChrome.current
     val mood = remember(clock.hour) { dayMood(clock.hour) }
     val aurora = remember(colors, mood, ui.reducedMotion) {
         auroraFor(colors.primary, colors.secondary, mood, ui.reducedMotion)
@@ -180,16 +182,9 @@ fun HomeScreen(
         .coerceIn(0f, 0.9f)
     val subtitleFade = 1f - com.dubtonic.app.ui.chrome.LocalSubtitleTransparency.current
         .coerceIn(0f, 0.9f)
-    val ink = (if (dark) Color(0xFFF4F2EB) else Color.Black)
-        .copy(alpha = titleFade)
-    val muted = (if (dark) Color(0xFFB5BBB4) else Color(0xFF5F6368))
-        .copy(alpha = subtitleFade)
-    val base = if (dark) {
-        com.dubtonic.app.ui.chrome.AppBlack
-    } else {
-        // The same light canvas every other screen paints, lifted by Background white.
-        com.dubtonic.app.ui.chrome.lightCanvas()
-    }
+    val ink = chrome.ink.copy(alpha = chrome.ink.alpha * titleFade)
+    val muted = chrome.muted.copy(alpha = chrome.muted.alpha * subtitleFade)
+    val base = chrome.base
     val accent = if (dark) aurora.glow else lerp(aurora.glow, Color(0xFF0E2A24), 0.55f)
     // The dial used the soft aurora glow, which reads lavender-grey over the dark wall.
     // Take the most luminous extracted accent and push its saturation so the ring and lens
@@ -398,7 +393,7 @@ fun HomeScreen(
         tracks.shuffled(Random(mixSeed)).take(24)
     }
     // Playlists the server has, plus mixes suggested from what is already here.
-    val shelfPlaylists = remember(playlists, stacks) {
+    val shelfPlaylists = remember(playlists, stacks, tracks) {
         val own: List<ShelfItem> = playlists.map { playlist ->
             ShelfItem(
                 id = playlist.id,
@@ -409,15 +404,23 @@ fun HomeScreen(
                 },
                 artUris = playlist.coverArtIds.mapNotNull(viewModel::artUri),
                 customCoverPath = playlist.coverImagePath,
+                source = com.dubtonic.app.core.model.PlaybackSource.SUBSONIC,
                 onClick = { onOpenPlaylist(playlist.id) },
             )
         }
         val suggested: List<ShelfItem> = stacks.take(3).map { stack ->
+            val lead = stack.trackIds.firstOrNull()?.let { id -> tracks.firstOrNull { it.id == id } }
             ShelfItem(
                 id = "suggested-${stack.id}",
                 title = stack.title,
                 subtitle = "${stack.trackIds.size} tracks · suggested",
                 art = viewModel.artUri(stack.coverArtIds.firstOrNull()),
+                source = when {
+                    lead == null -> com.dubtonic.app.core.model.PlaybackSource.SUBSONIC
+                    lead.isLocal -> com.dubtonic.app.core.model.PlaybackSource.LOCAL
+                    lead.isYoutubeMusic -> com.dubtonic.app.core.model.PlaybackSource.YT_MUSIC
+                    else -> com.dubtonic.app.core.model.PlaybackSource.SUBSONIC
+                },
                 queue = stack.trackIds,
                 onClick = { viewModel.playStack(stack) },
             )
@@ -505,6 +508,7 @@ fun HomeScreen(
 
                     BrandHeader(
                         onSettings = onOpenSettings,
+                        onSecret = viewModel::playLuckyDip,
                         settingsHintAnchor = "home.settings",
                         trailing = {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -532,16 +536,26 @@ fun HomeScreen(
 
                 Spacer(Modifier.height(4.dp))
 
-                HomeSectionPill(
-                    title = "YOUR MUSIC",
-                    hint = "",
-                    tint = sectionTints[0 % sectionTints.size],
-                    dark = dark,
-                    expanded = null,
-                    onToggle = null,
-                    compact = true,
-                    outline = true,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HomeSectionPill(
+                        title = "YOUR MUSIC",
+                        hint = "",
+                        tint = sectionTints[0 % sectionTints.size],
+                        dark = dark,
+                        expanded = null,
+                        onToggle = null,
+                        compact = true,
+                        outline = true,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    SpeakerJamMascot(
+                        playing = playback.isPlaying,
+                        modifier = Modifier.width(92.dp).height(72.dp),
+                    )
+                }
 
                 Spacer(Modifier.height(10.dp))
 
@@ -857,6 +871,7 @@ fun HomeScreen(
             ) {
                 BrandHeader(
                     onSettings = onOpenSettings,
+                    onSecret = viewModel::playLuckyDip,
                     settingsHintAnchor = "home.settings",
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     trailing = {

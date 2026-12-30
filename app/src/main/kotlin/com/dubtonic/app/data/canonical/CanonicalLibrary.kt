@@ -38,6 +38,7 @@ data class CanonicalIndex(
     val tracks: Map<String, UnifiedTrack> = emptyMap(),
     val rawToCanonical: Map<String, String> = emptyMap(),
     val canonicalToSubsonic: Map<String, String> = emptyMap(),
+    val canonicalToLocal: Map<String, String> = emptyMap(),
 ) {
     fun canonicalOf(id: String): String? =
         rawToCanonical[id] ?: id.takeIf { tracks.containsKey(it) }
@@ -45,6 +46,9 @@ data class CanonicalIndex(
     fun unifiedFor(id: String): UnifiedTrack? = canonicalOf(id)?.let(tracks::get)
 
     fun subsonicIdOf(canonicalId: String): String? = canonicalToSubsonic[canonicalId]
+
+    /** On-device source key (its content URI) linked to a canonical id, if any. */
+    fun localSourceKeyOf(canonicalId: String): String? = canonicalToLocal[canonicalId]
 }
 
 @Singleton
@@ -318,6 +322,9 @@ class CanonicalLibrary @Inject constructor(
             rawToCanonical = links.associate { it.sourceKey to it.canonicalId },
             canonicalToSubsonic = links
                 .filter { it.sourceType == AudioSourceType.SUBSONIC.name }
+                .associate { it.canonicalId to it.sourceKey },
+            canonicalToLocal = links
+                .filter { it.sourceType == AudioSourceType.LOCAL.name }
                 .associate { it.canonicalId to it.sourceKey },
         )
     }

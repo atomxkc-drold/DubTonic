@@ -1,5 +1,6 @@
 package com.dubtonic.app.data.remote
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.http.GET
 import retrofit2.http.Path
@@ -29,6 +30,7 @@ data class CoverArtImageDto(
 
 @Serializable
 data class CoverArtThumbnailsDto(
+    @SerialName("1200") val large1200: String? = null,
     val large: String? = null,
     val small: String? = null,
 )

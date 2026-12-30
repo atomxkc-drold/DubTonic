@@ -12,6 +12,7 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.dubtonic.app.domain.settings.AlbumColorMode
+import com.dubtonic.app.ui.chrome.BuiltInThemes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -58,6 +59,11 @@ class AlbumPaletteRepository @Inject constructor(
         // A saved theme preset can pin a palette; while one is applied every screen sees it,
         // instead of the current album's colours.
         ui.forcedPalette?.let { pinned ->
+            return@withContext pinned.toAlbumColors()
+        }
+        // Built-in themes pin their own colour story so glass, pills and the aurora stay in
+        // the theme's palette instead of following every album cover.
+        BuiltInThemes.albumPalette(ui.builtInTheme)?.let { pinned ->
             return@withContext pinned.toAlbumColors()
         }
         val intensity = ui.tintIntensity.coerceIn(0f, 1f)

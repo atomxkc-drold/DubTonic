@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -50,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
 import com.dubtonic.app.domain.smart.FieldKind
 import com.dubtonic.app.domain.smart.MAX_TRACK_CHOICES
 import com.dubtonic.app.domain.smart.PresetCategory
@@ -68,6 +71,14 @@ import com.dubtonic.app.ui.chrome.LocalPillTransparency
 import com.dubtonic.app.ui.chrome.SectionLabel
 import com.dubtonic.app.ui.chrome.chromeFieldColors
 import com.dubtonic.app.ui.chrome.pillOpacity
+import com.dubtonic.app.feature.library.CompactListRow
+import com.dubtonic.app.feature.library.DetailedListRow
+import com.dubtonic.app.feature.library.ListCard
+import com.dubtonic.app.feature.library.ListDetailedCard
+import com.dubtonic.app.feature.library.ListGridTile
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
 import java.util.UUID
 
 private class EditorTarget(val groupId: String, val rule: SmartRule?)
@@ -104,8 +115,8 @@ fun PlaylistMakerScreen(
         ) {
             item {
                 ChromeTopBar(
-                    title = "Playlist Maker",
-                    kicker = "Smart mix",
+                    title = "Smart Mix",
+                    kicker = "On-device rules",
                     onBack = onBack,
                     action = { MatchCountBadge(count = state.matchCount) },
                 )
@@ -572,6 +583,8 @@ private fun SavedMixesSheet(
     onDelete: (String) -> Unit,
 ) {
     val chrome = LocalChrome.current
+    val layout = listLayoutFor(AppListCategory.MIXES)
+    val gridColumns = listGridColumnsFor(AppListCategory.MIXES)
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
@@ -594,65 +607,164 @@ private fun SavedMixesSheet(
                     )
                 }
             }
-            items(mixes, key = { it.id }) { saved ->
-                val def = saved.definition
-                val ruleCount = def.groups.sumOf { it.rules.size }
-                val groupCount = def.groups.size
-                val current = saved.id == editingId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            (if (current) chrome.accent.copy(alpha = 0.16f)
-                            else chrome.ink.copy(alpha = 0.07f))
-                                .pillOpacity(LocalPillTransparency.current),
-                        )
-                        .clickable { onPick(saved) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = def.name.ifBlank { "Untitled mix" },
-                            color = chrome.ink,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${def.scope.label} · ${
-                                if (groupCount == 1) "1 group" else "$groupCount groups"
-                            } · ${
-                                if (ruleCount == 1) "1 rule" else "$ruleCount rules"
-                            } · ${
-                                def.maxTracks?.let { "max $it" } ?: "unlimited"
-                            }",
-                            color = chrome.muted,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Box(
+            if (layout == AppListLayout.PILLS) {
+                items(mixes, key = { it.id }) { saved ->
+                    val def = saved.definition
+                    val ruleCount = def.groups.sumOf { it.rules.size }
+                    val groupCount = def.groups.size
+                    val current = saved.id == editingId
+                    Row(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable { onDelete(saved.id) },
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                (if (current) chrome.accent.copy(alpha = 0.16f)
+                                else chrome.ink.copy(alpha = 0.07f))
+                                    .pillOpacity(LocalPillTransparency.current),
+                            )
+                            .clickable { onPick(saved) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "Delete saved mix",
-                            tint = chrome.muted,
-                            modifier = Modifier.size(16.dp),
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = def.name.ifBlank { "Untitled mix" },
+                                color = chrome.ink,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${def.scope.label} · ${
+                                    if (groupCount == 1) "1 group" else "$groupCount groups"
+                                } · ${
+                                    if (ruleCount == 1) "1 rule" else "$ruleCount rules"
+                                } · ${
+                                    def.maxTracks?.let { "max $it" } ?: "unlimited"
+                                }",
+                                color = chrome.muted,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable { onDelete(saved.id) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Delete saved mix",
+                                tint = chrome.muted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                listLayoutItems(
+                    items = mixes,
+                    layout = layout,
+                    gridColumns = gridColumns,
+                    itemKey = { it.id },
+                ) { saved, itemLayout ->
+                    val def = saved.definition
+                    val ruleCount = def.groups.sumOf { it.rules.size }
+                    val groupCount = def.groups.size
+                    val title = def.name.ifBlank { "Untitled mix" }
+                    val subtitle = "${def.scope.label} · ${
+                        if (groupCount == 1) "1 group" else "$groupCount groups"
+                    } · ${
+                        if (ruleCount == 1) "1 rule" else "$ruleCount rules"
+                    }"
+                    val detail = "${subtitle} · ${
+                        def.maxTracks?.let { "max $it" } ?: "unlimited"
+                    }"
+                    val deleteButton: @Composable () -> Unit = {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable { onDelete(saved.id) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Delete saved mix",
+                                tint = chrome.muted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    when (itemLayout) {
+                        AppListLayout.PILLS -> Unit
+                        AppListLayout.COMPACT_LIST -> CompactListRow(
+                            title = title,
+                            subtitle = subtitle,
+                            onClick = { onPick(saved) },
+                            leading = { MixGlyph(Modifier.fillMaxSize(), 9.dp) },
+                            trailing = { deleteButton() },
+                        )
+                        AppListLayout.DETAILED_LIST -> DetailedListRow(
+                            title = title,
+                            subtitle = subtitle,
+                            detail = detail,
+                            onClick = { onPick(saved) },
+                            leading = { MixGlyph(Modifier.fillMaxSize(), 14.dp) },
+                            trailing = { deleteButton() },
+                        )
+                        AppListLayout.CARDS -> ListCard(
+                            title = title,
+                            subtitle = "${def.scope.label} · ${
+                                if (groupCount == 1) "1 group" else "$groupCount groups"
+                            }",
+                            onClick = { onPick(saved) },
+                            art = { modifier -> MixGlyph(modifier, 16.dp) },
+                        )
+                        AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+                            title = title,
+                            subtitle = subtitle,
+                            detail = detail,
+                            onClick = { onPick(saved) },
+                            leading = { MixGlyph(Modifier.fillMaxSize(), 18.dp) },
+                            trailing = { deleteButton() },
+                        )
+                        AppListLayout.GRID -> ListGridTile(
+                            title = title,
+                            subtitle = "${def.scope.label} · ${
+                                if (groupCount == 1) "1 group" else "$groupCount groups"
+                            }",
+                            onClick = { onPick(saved) },
+                            showSubtitle = gridColumns <= 3,
+                            art = { modifier -> MixGlyph(modifier, 14.dp) },
                         )
                     }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+}
+
+@Composable
+private fun MixGlyph(modifier: Modifier = Modifier, radius: androidx.compose.ui.unit.Dp = 14.dp) {
+    val chrome = LocalChrome.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(radius))
+            .background(chrome.accent.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = chrome.accent,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

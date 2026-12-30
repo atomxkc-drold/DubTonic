@@ -255,9 +255,14 @@ class PlayerViewModel @Inject constructor(
 
     fun refreshOutputDevice() = audioOutput.refresh()
 
-    /** Whole playable library, used to grow a related mix around the current song. */
+    /**
+     * Whole playable library, used to grow a related mix around the current song.
+     * Eagerly collected: reading `.value` from "Start a mix" used to see the initial
+     * empty list because nothing in the player subscribed to the flow, so the button
+     * always answered "Nothing similar in the library yet".
+     */
     private val library: StateFlow<List<Track>> = repository.observeTracks()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _relatedMix = MutableStateFlow<List<Track>>(emptyList())
 
@@ -318,6 +323,16 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             connection.state.map { it.trackId }.distinctUntilChanged().collect { id ->
                 if (AudioSourceType.isYoutubeId(id)) youtubeMusic.enrichCoverFor(id)
+            }
+        }
+        // The release-cover lookup writes the new artwork to Room; push that row's cover
+        // into the live player state so Now Playing swaps away from the thumbnail at once.
+        viewModelScope.launch {
+            details.collect { track ->
+                if (track == null) return@collect
+                val currentId = connection.state.value.trackId
+                if (!track.isPlayedAs(currentId)) return@collect
+                artworkUri(track)?.let { connection.updateArtwork(currentId, it) }
             }
         }
         // Warm the next queued YouTube Music URL while the current song is playing, so a

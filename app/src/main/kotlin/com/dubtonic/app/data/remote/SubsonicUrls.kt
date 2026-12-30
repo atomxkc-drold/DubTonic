@@ -1,5 +1,6 @@
 package com.dubtonic.app.data.remote
 
+import com.dubtonic.app.data.remote.youtube.YoutubeArtwork
 import com.dubtonic.app.domain.settings.AudioCodec
 import com.dubtonic.app.domain.settings.TranscodeProfile
 import javax.inject.Inject
@@ -46,10 +47,12 @@ class SubsonicUrls @Inject constructor(
     fun coverArtUrl(coverArtId: String, size: Int? = null): String {
         // On-device artwork is already a cached file; it must never become a server request.
         if (coverArtId.startsWith("file:") || coverArtId.startsWith("content:")) return coverArtId
-        // YouTube Music stores the thumbnail URL itself in coverArtId. It is already a
-        // ready-to-load absolute URL, so passing it through keeps every art call site one
-        // code path instead of teaching each screen about source-specific artwork.
-        if (coverArtId.startsWith("http://") || coverArtId.startsWith("https://")) return coverArtId
+        // YouTube Music stores the thumbnail URL itself in coverArtId. Rewrite its size
+        // options to the sharp square variant (including rows saved before the upgrade),
+        // so every art call site gets the same high-resolution cover.
+        if (coverArtId.startsWith("http://") || coverArtId.startsWith("https://")) {
+            return YoutubeArtwork.highRes(coverArtId)
+        }
         val builder = "${baseUrl()}/rest/getCoverArt.view".toHttpUrl().newBuilder()
             .addQueryParameter("id", coverArtId)
         if (size != null) builder.addQueryParameter("size", size.toString())

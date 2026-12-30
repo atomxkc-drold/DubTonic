@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,7 +74,20 @@ import com.dubtonic.app.core.model.Playlist
 import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.core.result.AppResult
 import com.dubtonic.app.core.util.M3u8Writer
+import com.dubtonic.app.domain.settings.AppListCategory
+import com.dubtonic.app.domain.settings.AppListLayout
 import com.dubtonic.app.domain.settings.ScrollBlurMode
+import com.dubtonic.app.feature.library.CompactListRow
+import com.dubtonic.app.feature.library.DetailedListRow
+import com.dubtonic.app.feature.library.ListCard
+import com.dubtonic.app.feature.library.ListDetailedCard
+import com.dubtonic.app.feature.library.ListGridTile
+import com.dubtonic.app.feature.library.ListPlayBadge
+import com.dubtonic.app.feature.library.ScrollToPlayingButton
+import com.dubtonic.app.feature.library.listGridColumnsFor
+import com.dubtonic.app.feature.library.listLayoutFor
+import com.dubtonic.app.feature.library.listLayoutItems
+import com.dubtonic.app.feature.library.listRowIndexFor
 import com.dubtonic.app.feature.detail.DetailArtwork
 import com.dubtonic.app.feature.detail.DetailPlayButton
 import com.dubtonic.app.feature.detail.DetailSectionLabel
@@ -237,7 +251,12 @@ fun PlaylistDetailScreen(
             )
 
             val body: @Composable (Modifier, PaddingValues) -> Unit = { listModifier, listPadding ->
+                val songsLayout = listLayoutFor(AppListCategory.SONGS)
+                val songsGridColumns = listGridColumnsFor(AppListCategory.SONGS)
+                val listState = rememberLazyListState()
+                val playingIndex = tracks.indexOfFirst { track -> track.isPlayedAs(playback.trackId) }
                 LazyColumn(
+                    state = listState,
                     modifier = listModifier,
                     contentPadding = listPadding,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -247,28 +266,47 @@ fun PlaylistDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                PlaylistArt(
-                                    coverUris = coverUris,
-                                    customCoverPath = playlist?.coverImagePath,
-                                    modifier = Modifier.size(120.dp),
-                                    shape = RoundedCornerShape(22.dp),
-                                )
-                                Column(
-                                    Modifier
-                                        .weight(1f)
-                                        .padding(start = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = playlist?.name ?: "Playlist",
-                                        color = chrome.ink,
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
+                            Box(Modifier.fillMaxWidth()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    PlaylistArt(
+                                        coverUris = coverUris,
+                                        customCoverPath = playlist?.coverImagePath,
+                                        modifier = Modifier.size(120.dp),
+                                        shape = RoundedCornerShape(22.dp),
                                     )
+                                    Column(
+                                        Modifier
+                                            .weight(1f)
+                                            .padding(start = 14.dp, end = 46.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = playlist?.name ?: "Playlist",
+                                            color = chrome.ink,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
+                                ScrollToPlayingButton(
+                                    enabled = playingIndex >= 0,
+                                    onClick = {
+                                        if (playingIndex >= 0) {
+                                            scope.launch {
+                                                listState.animateScrollToItem(
+                                                    2 + listRowIndexFor(
+                                                        playingIndex,
+                                                        songsLayout,
+                                                        songsGridColumns,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                )
                             }
 
                             Row(
@@ -346,7 +384,13 @@ fun PlaylistDetailScreen(
 
                     item { DetailSectionLabel("TRACKS") }
 
-                    itemsIndexed(tracks, key = { _, track -> track.id }) { index, track ->
+                    listLayoutItems(
+                        items = tracks,
+                        layout = songsLayout,
+                        gridColumns = songsGridColumns,
+                        itemKey = { track -> track.id },
+                    ) { track, rowLayout ->
+                        val index = tracks.indexOf(track)
                         PlaylistTrackRow(
                             index = index,
                             lastIndex = tracks.lastIndex,
@@ -361,6 +405,8 @@ fun PlaylistDetailScreen(
                             onMoveDown = { viewModel.moveTrack(track, 1) },
                             onRemove = { viewModel.removeTrack(track) },
                             onDetails = { onOpenSong(track.id) },
+                            layout = rowLayout,
+                            gridColumns = songsGridColumns,
                         )
                     }
 
@@ -512,7 +558,7 @@ fun PlaylistDetailScreen(
                                 onCheckedChange = { deleteRemote = it },
                                 colors = CheckboxDefaults.colors(
                                     checkedColor = chrome.accent,
-                                    checkmarkColor = Color(0xFF0B0F0E),
+                                    checkmarkColor = chrome.accentInk,
                                     uncheckedColor = chrome.muted,
                                 ),
                             )
@@ -609,7 +655,29 @@ private fun PlaylistTrackRow(
     onMoveDown: () -> Unit,
     onRemove: () -> Unit,
     onDetails: () -> Unit,
+    layout: AppListLayout = AppListLayout.PILLS,
+    gridColumns: Int = 2,
 ) {
+    if (layout != AppListLayout.PILLS) {
+        PlaylistTrackAlt(
+            index = index,
+            lastIndex = lastIndex,
+            track = track,
+            artwork = artwork,
+            isPlaying = isPlaying,
+            editable = editable,
+            layout = layout,
+            gridColumns = gridColumns,
+            onPlay = onPlay,
+            onPlayNext = onPlayNext,
+            onQueue = onQueue,
+            onMoveUp = onMoveUp,
+            onMoveDown = onMoveDown,
+            onRemove = onRemove,
+            onDetails = onDetails,
+        )
+        return
+    }
     val chrome = LocalChrome.current
     var menuOpen by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(18.dp)
@@ -715,6 +783,204 @@ private fun PlaylistTrackRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlaylistCover(
+    uri: Uri?,
+    fallback: String,
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(14.dp),
+) {
+    val chrome = LocalChrome.current
+    if (uri != null) {
+        coil3.compose.AsyncImage(
+            model = uri,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = modifier.clip(shape),
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(chrome.ink.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = fallback.take(1).uppercase().ifBlank { "?" },
+                color = chrome.ink,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistTrackAlt(
+    index: Int,
+    lastIndex: Int,
+    track: Track,
+    artwork: Uri?,
+    isPlaying: Boolean,
+    editable: Boolean,
+    layout: AppListLayout,
+    gridColumns: Int,
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onQueue: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    val chrome = LocalChrome.current
+    var menuOpen by remember { mutableStateOf(false) }
+    val menu: @Composable () -> Unit = {
+        Box {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = "Options for ${track.title}",
+                    tint = chrome.muted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                containerColor = chrome.base,
+                shape = RoundedCornerShape(18.dp),
+                shadowElevation = 12.dp,
+            ) {
+                RowItem(stringResource(R.string.playlist_play_next), Icons.Filled.PlayArrow) {
+                    menuOpen = false
+                    onPlayNext()
+                }
+                RowItem(stringResource(R.string.playlist_queue), PlayerIcons.Queue) {
+                    menuOpen = false
+                    onQueue()
+                }
+                if (editable && index > 0) {
+                    RowItem(stringResource(R.string.playlist_move_up), Icons.Filled.KeyboardArrowUp) {
+                        menuOpen = false
+                        onMoveUp()
+                    }
+                }
+                if (editable && index < lastIndex) {
+                    RowItem(
+                        stringResource(R.string.playlist_move_down),
+                        Icons.Filled.KeyboardArrowDown,
+                    ) {
+                        menuOpen = false
+                        onMoveDown()
+                    }
+                }
+                if (editable) {
+                    RowItem(stringResource(R.string.playlist_remove), Icons.Filled.Delete) {
+                        menuOpen = false
+                        onRemove()
+                    }
+                }
+                RowItem(stringResource(R.string.playlist_song_details), Icons.Filled.Info) {
+                    menuOpen = false
+                    onDetails()
+                }
+            }
+        }
+    }
+    val subtitle = "${track.artist} · ${track.album}"
+    val detail = listOfNotNull(
+        (index + 1).toString().padStart(2, '0'),
+        track.format?.uppercase()?.takeIf { it.isNotBlank() },
+        track.bitrateKbps?.takeIf { it > 0 }?.let { "$it kbps" },
+    ).joinToString(" · ")
+    val artShape = RoundedCornerShape(16.dp)
+    val art: @Composable (Modifier) -> Unit = { modifier ->
+        PlaylistCover(
+            uri = artwork,
+            fallback = track.album.ifBlank { track.title },
+            modifier = modifier,
+            shape = artShape,
+        )
+    }
+    when (layout) {
+        AppListLayout.PILLS -> Unit
+        AppListLayout.COMPACT_LIST -> CompactListRow(
+            title = track.title,
+            subtitle = subtitle,
+            onClick = onPlay,
+            playing = isPlaying,
+            leading = {
+                PlaylistCover(
+                    uri = artwork,
+                    fallback = track.album.ifBlank { track.title },
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(9.dp),
+                )
+            },
+            trailing = { menu() },
+        )
+        AppListLayout.DETAILED_LIST -> DetailedListRow(
+            title = track.title,
+            subtitle = subtitle,
+            detail = detail,
+            onClick = onPlay,
+            playing = isPlaying,
+            leading = {
+                PlaylistCover(
+                    uri = artwork,
+                    fallback = track.album.ifBlank { track.title },
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(14.dp),
+                )
+            },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ListPlayBadge(onPlay = onPlay, size = 30.dp)
+                    menu()
+                }
+            },
+        )
+        AppListLayout.CARDS -> ListCard(
+            title = track.title,
+            subtitle = track.artist.ifBlank { null },
+            onClick = onPlay,
+            playing = isPlaying,
+            onPlay = onPlay,
+            art = { modifier -> PlaylistCover(artwork, track.album.ifBlank { track.title }, modifier, RoundedCornerShape(16.dp)) },
+        )
+        AppListLayout.DETAILED_CARDS -> ListDetailedCard(
+            title = track.title,
+            subtitle = subtitle,
+            detail = detail,
+            onClick = onPlay,
+            playing = isPlaying,
+            leading = {
+                PlaylistCover(
+                    uri = artwork,
+                    fallback = track.album.ifBlank { track.title },
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(18.dp),
+                )
+            },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ListPlayBadge(onPlay = onPlay, size = 34.dp)
+                    menu()
+                }
+            },
+        )
+        AppListLayout.GRID -> ListGridTile(
+            title = track.title,
+            subtitle = track.artist.ifBlank { null },
+            onClick = onPlay,
+            playing = isPlaying,
+            onPlay = onPlay,
+            showSubtitle = gridColumns <= 3,
+            art = art,
+        )
     }
 }
 

@@ -118,6 +118,8 @@ class PlaybackConnection @Inject constructor(
     val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
     private var cachedQueue: List<PlaybackQueueItem> = emptyList()
+    /** Artwork resolved after a MediaItem was queued, keyed by media id. */
+    private val artworkOverrides = java.util.concurrent.ConcurrentHashMap<String, Uri>()
     private var controller: MediaController? = null
     private var connecting = false
     private var progressJob: Job? = null
@@ -292,6 +294,37 @@ class PlaybackConnection @Inject constructor(
         runCatching { external?.unregisterCallback(externalCallback) }
         externalController = null
         controller?.let(::publish)
+    }
+
+    /**
+     * Swaps the artwork shown for [trackId] without touching the playback queue itself.
+     * Used when a YouTube row's release cover resolves after playback has already started,
+     * so Now Playing, the mini player and queue rows update immediately instead of keeping
+     * the video thumbnail until the song is queued again.
+     */
+    fun updateArtwork(trackId: String, artworkUri: Uri?) {
+        if (trackId.isBlank() || artworkUri == null) return
+        if (artworkOverrides.put(trackId, artworkUri) == artworkUri) return
+        val queueChanged = cachedQueue.any { it.mediaId == trackId && it.artworkUri != artworkUri }
+        if (queueChanged) {
+            cachedQueue = cachedQueue.map {
+                if (it.mediaId == trackId) it.copy(artworkUri = artworkUri) else it
+            }
+        }
+        if (externalMode) {
+            val handoff = externalHandoff
+            if (handoff != null && AudioSourceType.YT_ID_PREFIX + handoff.videoId == trackId) {
+                externalHandoff = handoff.copy(artworkUri = artworkUri)
+            }
+        }
+        _state.update { state ->
+            val isCurrent = state.trackId == trackId
+            if (!isCurrent && !queueChanged) return@update state
+            state.copy(
+                artworkUri = if (isCurrent) artworkUri else state.artworkUri,
+                queue = if (queueChanged) cachedQueue else state.queue,
+            )
+        }
     }
 
     private fun publishExternal(controller: android.media.session.MediaController) {
@@ -641,7 +674,7 @@ class PlaybackConnection @Inject constructor(
                     mediaId = item.mediaId,
                     title = itemMetadata.title?.toString().orEmpty(),
                     artist = itemMetadata.artist?.toString().orEmpty(),
-                    artworkUri = itemMetadata.artworkUri,
+                    artworkUri = artworkOverrides[item.mediaId] ?: itemMetadata.artworkUri,
                     durationMs = (itemMetadata.durationMs ?: 0L).coerceAtLeast(0L),
                     source = when {
                         itemLocal -> PlaybackSource.LOCAL
@@ -654,13 +687,14 @@ class PlaybackConnection @Inject constructor(
         }
         val queue = cachedQueue
         val position = player.currentPosition.coerceAtLeast(0)
+        val mediaId = player.currentMediaItem?.mediaId.orEmpty()
         _positionMs.value = position
         _state.value = PlaybackUiState(
             isConnected = true,
             title = metadata?.title?.toString().orEmpty(),
             artist = metadata?.artist?.toString().orEmpty(),
             album = metadata?.albumTitle?.toString().orEmpty(),
-            artworkUri = metadata?.artworkUri,
+            artworkUri = artworkOverrides[mediaId] ?: metadata?.artworkUri,
             trackId = player.currentMediaItem?.mediaId.orEmpty(),
             isLocalSource = localSource,
             source = source,
