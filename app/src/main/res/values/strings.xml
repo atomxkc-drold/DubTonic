@@ -253,6 +253,13 @@
     <string name="search_youtube_section">YOUTUBE MUSIC</string>
     <string name="search_empty_title">Nothing found</string>
     <string name="search_empty_body">Try a different spelling or a shorter phrase.</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_server">Library</string>
+    <string name="search_filter_youtube">YouTube Music</string>
+    <string name="search_server_empty_title">No matches in your library</string>
+    <string name="search_server_empty_body">YouTube Music found results — switch to All to see them.</string>
+    <string name="search_youtube_empty_title">No matches on YouTube Music</string>
+    <string name="search_youtube_empty_body">Your library found results — switch to All to see them.</string>
     <string name="search_youtube_error_title">YouTube search is unavailable</string>
     <string name="youtube_search_placeholder">Search songs, albums, artists</string>
     <string name="youtube_search_clear">Clear search</string>

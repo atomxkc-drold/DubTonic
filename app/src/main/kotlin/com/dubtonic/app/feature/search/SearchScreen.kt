@@ -42,7 +42,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -159,6 +161,35 @@ fun SearchScreen(
                 )
             }
 
+            var source by remember { mutableStateOf(0) } // 0 = both, 1 = library, 2 = YouTube Music
+            val showServer = source != 2
+            val showYoutube = source != 1
+            if (state.searched && (state.server.isNotEmpty() || state.youtube.isNotEmpty())) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ChromeChip(
+                        label = stringResource(R.string.search_filter_all),
+                        selected = source == 0,
+                        onClick = { source = 0 },
+                    )
+                    ChromeChip(
+                        label = stringResource(R.string.search_filter_server),
+                        selected = source == 1,
+                        onClick = { source = 1 },
+                    )
+                    ChromeChip(
+                        label = stringResource(R.string.search_filter_youtube),
+                        selected = source == 2,
+                        onClick = { source = 2 },
+                    )
+                }
+            }
+
             val songsLayout = listLayoutFor(AppListCategory.SONGS)
             val songsGridColumns = listGridColumnsFor(AppListCategory.SONGS)
             LazyColumn(
@@ -168,7 +199,7 @@ fun SearchScreen(
                     if (songsLayout == AppListLayout.COMPACT_LIST) 4.dp else 8.dp,
                 ),
             ) {
-                if (state.server.isNotEmpty()) {
+                if (showServer && state.server.isNotEmpty()) {
                     item("server-header") {
                         SectionHeader(
                             title = stringResource(R.string.search_server_section),
@@ -193,7 +224,7 @@ fun SearchScreen(
                             gridColumns = songsGridColumns,
                         )
                     }
-                } else if (state.serverLoading) {
+                } else if (showServer && state.serverLoading) {
                     item("server-loading") {
                         SectionHeader(
                             title = stringResource(R.string.search_server_section),
@@ -205,7 +236,7 @@ fun SearchScreen(
                     }
                 }
 
-                if (state.youtube.isNotEmpty()) {
+                if (showYoutube && state.youtube.isNotEmpty()) {
                     item("youtube-header") {
                         Spacer(Modifier.height(6.dp))
                         SectionHeader(
@@ -231,28 +262,51 @@ fun SearchScreen(
                     }
                 }
 
-                if (state.searched && !state.serverLoading && !state.youtubeLoading) {
-                    val empty = state.server.isEmpty() && state.youtube.isEmpty()
+                val visibleLoading = (showServer && state.serverLoading) || (showYoutube && state.youtubeLoading)
+                if (state.searched && !visibleLoading) {
+                    val serverEmpty = showServer && state.server.isEmpty()
+                    val youtubeEmpty = showYoutube && state.youtube.isEmpty()
+                    val empty = serverEmpty && youtubeEmpty
                     val error = state.youtubeError
-                    if (empty && error == null) {
-                        item("empty") {
+                    when {
+                        source == 1 && serverEmpty -> item("server-empty") {
                             SearchNotice(
-                                title = stringResource(R.string.search_empty_title),
-                                body = stringResource(R.string.search_empty_body),
+                                title = stringResource(R.string.search_server_empty_title),
+                                body = if (state.youtube.isNotEmpty())
+                                    stringResource(R.string.search_server_empty_body)
+                                else stringResource(R.string.search_empty_body),
                             )
                         }
-                    } else if (error != null) {
-                        item("youtube-error") {
+                        source == 2 && youtubeEmpty && error != null -> item("youtube-error") {
                             SearchNotice(
                                 title = stringResource(R.string.search_youtube_error_title),
                                 body = error,
                             )
                         }
-                    } else if (empty) {
-                        item("empty-2") {
+                        source == 2 && youtubeEmpty -> item("youtube-empty") {
+                            SearchNotice(
+                                title = stringResource(R.string.search_youtube_empty_title),
+                                body = if (state.server.isNotEmpty())
+                                    stringResource(R.string.search_youtube_empty_body)
+                                else stringResource(R.string.search_empty_body),
+                            )
+                        }
+                        source == 0 && empty && error != null -> item("youtube-error") {
+                            SearchNotice(
+                                title = stringResource(R.string.search_youtube_error_title),
+                                body = error,
+                            )
+                        }
+                        source == 0 && empty -> item("empty") {
                             SearchNotice(
                                 title = stringResource(R.string.search_empty_title),
                                 body = stringResource(R.string.search_empty_body),
+                            )
+                        }
+                        source == 0 && error != null -> item("youtube-error") {
+                            SearchNotice(
+                                title = stringResource(R.string.search_youtube_error_title),
+                                body = error,
                             )
                         }
                     }
