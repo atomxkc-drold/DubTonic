@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
+import androidx.compose.ui.graphics.Color
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -276,16 +277,32 @@ class PlayerViewModel @Inject constructor(
 
     private var noticeJob: Job? = null
 
+    /** Colour sampled from the custom library picture, for the library title pill. */
+    private val libraryImageTint: StateFlow<Color?> = settingsRepository.settings
+        .map { settings ->
+            settings.ui.libraryImagePath
+                ?.let { path -> java.io.File(path) }
+                ?.takeIf { file -> file.isFile }
+                ?.let { file -> Triple(file, file.lastModified(), file.length()) }
+        }
+        .distinctUntilChanged()
+        .mapLatest { fileInfo ->
+            fileInfo?.let { (file, _, _) -> paletteRepository.accentColorFor(file) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** Header title and image for the library: custom values first, then the server's own. */
     val libraryIdentity: StateFlow<com.dubtonic.app.ui.chrome.LibraryIdentity> = combine(
         uiSettings,
         session,
         serverLibrary.name,
-    ) { ui, current, serverName ->
+        libraryImageTint,
+    ) { ui, current, serverName, tint ->
         com.dubtonic.app.ui.chrome.LibraryIdentity(
             title = ui.libraryTitle.trim().ifBlank { serverName ?: current?.username.orEmpty() },
             imageModel = ui.libraryImagePath?.let { java.io.File(it) }
                 ?: current?.let { "${it.baseUrl.trimEnd('/')}/favicon.ico" },
+            tint = tint,
         )
     }.stateIn(
         viewModelScope,

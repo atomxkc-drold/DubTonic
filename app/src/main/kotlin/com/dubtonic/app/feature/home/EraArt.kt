@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -188,6 +189,8 @@ private fun angleDelta(a: Float, b: Float): Float {
 @Composable
 internal fun EraArtLayer(
     mode: TimeMachineMotion,
+    visible: Boolean = true,
+    animate: Boolean = true,
     tiles: List<EraArtTile>,
     spin: State<Float>,
     featured: EraArtTile?,
@@ -198,7 +201,7 @@ internal fun EraArtLayer(
     modifier: Modifier = Modifier,
     radius: Dp = 127.dp,
 ) {
-    if (mode != TimeMachineMotion.ORBIT || tiles.isEmpty()) return
+    if (!visible || tiles.isEmpty()) return
     EraArtOrbit(
         tiles = tiles,
         spin = spin,
@@ -207,6 +210,7 @@ internal fun EraArtLayer(
         accent = accent,
         ink = ink,
         onTileTap = onTileTap,
+        animate = animate && mode == TimeMachineMotion.ORBIT,
         radius = radius,
         modifier = modifier,
     )
@@ -226,10 +230,23 @@ private fun EraArtOrbit(
     accent: Color,
     ink: Color,
     onTileTap: (EraArtTile) -> Unit,
+    animate: Boolean,
     radius: Dp,
     modifier: Modifier = Modifier,
 ) {
     val radiusPx = with(LocalDensity.current) { radius.toPx() }
+
+    // Covers start stacked at the dial's centre and zip out to their places on the ring.
+    // This layer only exists while the ALBUMS toggle is on, so turning it off removes the
+    // covers at once instead of playing an exit animation. Reduced motion places them
+    // straight on the ring.
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val zip by animateFloatAsState(
+        targetValue = if (animate && !entered) 0f else 1f,
+        animationSpec = tween(durationMillis = 460, easing = FastOutSlowInEasing),
+        label = "eraArtZip",
+    )
 
     Box(
         modifier = modifier
@@ -253,7 +270,7 @@ private fun EraArtOrbit(
                 animationSpec = tween(durationMillis = 260),
                 label = "eraArtScale",
             )
-            val alpha by animateFloatAsState(
+            val baseAlpha by animateFloatAsState(
                 targetValue = if (spotlighted || selected) 1f else 0.74f,
                 animationSpec = tween(durationMillis = 260),
                 label = "eraArtAlpha",
@@ -264,12 +281,12 @@ private fun EraArtOrbit(
                     .size(24.dp)
                     .clickable { onTileTap(tile) }
                     .graphicsLayer {
-                        translationX = x
-                        translationY = y
+                        translationX = x * zip
+                        translationY = y * zip
                         rotationZ = -spin.value
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = alpha
+                        scaleX = scale * (0.3f + 0.7f * zip)
+                        scaleY = scale * (0.3f + 0.7f * zip)
+                        this.alpha = baseAlpha * (0.2f + 0.8f * zip)
                     }
                     .clip(CircleShape)
                     .background(ink.copy(alpha = 0.22f))

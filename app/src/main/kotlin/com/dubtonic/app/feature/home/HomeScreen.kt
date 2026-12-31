@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.dubtonic.app.ui.chrome.ChromeDropdown
 import com.dubtonic.app.ui.chrome.LocalChrome
 import com.dubtonic.app.ui.chrome.LocalDarkTheme
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -99,6 +100,7 @@ import com.dubtonic.app.core.model.Track
 import com.dubtonic.app.data.local.toTrack
 import com.dubtonic.app.domain.settings.HomeShelf
 import com.dubtonic.app.domain.settings.HomeShelfOrder
+import com.dubtonic.app.domain.settings.RadioMixMode
 import com.dubtonic.app.domain.settings.ScrollBlurMode
 import com.dubtonic.app.domain.settings.TimeMachineLens
 import com.dubtonic.app.feature.player.sampleRateLabel
@@ -310,10 +312,17 @@ fun HomeScreen(
     }
     val stacks by produceState<List<VibeStack>>(
         initialValue = emptyList(),
-        tracks, mixSeed,
+        tracks, mixSeed, ui.radioMixMode, userPlays,
     ) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            buildVibeStacks(tracks, limit = 6, minSize = 3, seed = mixSeed)
+            buildVibeStacks(
+                tracks = tracks,
+                mode = ui.radioMixMode,
+                limit = 6,
+                minSize = 3,
+                seed = mixSeed,
+                localPlays = userPlays,
+            )
         }
     }
     // A fresh ride every launch: the arc starts from a seeded random track, not the last one.
@@ -327,10 +336,12 @@ fun HomeScreen(
     }
     val totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs } }
     var eraStart by rememberSaveable(tracks) { mutableStateOf<String?>(null) }
+    // Bumped on every slice tap so tapping the same pill again deals a fresh random song.
+    var dialPickNonce by rememberSaveable { mutableStateOf(0) }
     val selectedEra = buckets.firstOrNull { it.id == eraStart } ?: buckets.maxByOrNull { it.count }
     val dialFocus by produceState<DialFocus?>(
         initialValue = null,
-        selectedEra, dialTracks, ui.timeMachineLens, userPlays, localArt,
+        selectedEra, dialTracks, ui.timeMachineLens, userPlays, localArt, dialPickNonce,
     ) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             selectedEra?.let { bucket ->
@@ -345,6 +356,7 @@ fun HomeScreen(
                     ),
                     plays = userPlays,
                     artFor = dialArtFor,
+                    random = Random.Default,
                 )
             }
         }
@@ -786,6 +798,10 @@ fun HomeScreen(
                             accent = dialAccent,
                             ink = ink,
                             muted = muted,
+                            albumsVisible = ui.dialAlbumsVisible,
+                            onToggleAlbums = {
+                                viewModel.setDialAlbumsVisible(!ui.dialAlbumsVisible)
+                            },
                         )
                         Spacer(Modifier.height(22.dp))
                         Box(
@@ -818,38 +834,64 @@ fun HomeScreen(
                             muted = muted,
                             animate = animate,
                             motion = ui.timeMachineMotion,
+                            showAlbums = ui.dialAlbumsVisible,
                             eraArt = eraArt,
                             focus = dialFocus,
                             lens = ui.timeMachineLens,
                             spinSensitivity = ui.ringSpinSensitivity,
-                            onSelect = { eraStart = it.id },
+                            onSelect = {
+                                eraStart = it.id
+                                dialPickNonce++
+                            },
                             onPlay = viewModel::playEra,
                         )
                         }
                     }
                 }
 
-                if (stacks.isNotEmpty()) {
+                if (tracks.isNotEmpty()) {
                     Spacer(Modifier.height(34.dp))
-                    HomeSectionPill(
-                        title = "RADIO FROM YOUR SHELF",
-                        hint = "${stacks.size} MIXES",
-                        tint = sectionTints[2 % sectionTints.size],
-                        dark = dark,
-                        expanded = null,
-                        onToggle = null,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HomeSectionPill(
+                            title = "RADIO FROM YOUR SHELF",
+                            hint = if (stacks.isEmpty()) "" else "${stacks.size} MIXES",
+                            tint = sectionTints[2 % sectionTints.size],
+                            dark = dark,
+                            expanded = null,
+                            onToggle = null,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ChromeDropdown(
+                            selected = ui.radioMixMode,
+                            options = RadioMixMode.entries.map { mode -> mode to mode.label },
+                            onSelect = viewModel::setRadioMixMode,
+                            contentDescription = "Radio mix grouping",
+                            modifier = Modifier.width(112.dp),
+                        )
+                    }
                     Spacer(Modifier.height(14.dp))
-                    VibeStackRail(
-                        stacks = stacks,
-                        artworkFor = viewModel::artUri,
-                        accentFor = accentFor,
-                        ink = ink,
-                        muted = muted,
-                        motion = motion,
-                        onOpen = { stack, index -> onOpenMix(stack.id, mixSeed, index) },
-                        onPlay = viewModel::playStack,
-                    )
+                    if (stacks.isNotEmpty()) {
+                        VibeStackRail(
+                            stacks = stacks,
+                            artworkFor = viewModel::artUri,
+                            accentFor = accentFor,
+                            ink = ink,
+                            muted = muted,
+                            motion = motion,
+                            onOpen = { stack, index -> onOpenMix(stack.id, mixSeed, index) },
+                            onPlay = viewModel::playStack,
+                        )
+                    } else {
+                        Text(
+                            text = "No mixes for this grouping yet.",
+                            color = muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
 
 
@@ -919,23 +961,11 @@ private fun dialFocusFor(
     tracks: List<Track>,
     plays: Map<String, Int>,
     artFor: (Track) -> Uri?,
+    random: Random = Random.Default,
 ): DialFocus? {
     if (tracks.isEmpty()) return null
-    val flag = when (lens) {
-        TimeMachineLens.QUALITY -> tracks.maxByOrNull { track ->
-            (track.bitsPerSample ?: 0) * 100_000 +
-                (track.sampleRateHz ?: 0) / 10 +
-                (track.bitrateKbps ?: 0)
-        }
-        TimeMachineLens.USER_PLAYS,
-        TimeMachineLens.GENRE,
-        TimeMachineLens.SONG_YEAR,
-        -> tracks.maxWithOrNull(
-            compareBy<Track> { plays[it.id] ?: 0 }
-                .thenBy { it.rating }
-                .thenBy { it.addedAtMs },
-        )
-    } ?: tracks.first()
+    // Every slice deals one song at random, including Quality, Genre, Year and Plays.
+    val flag = tracks.random(random)
 
     val format = flag.format?.uppercase()?.takeIf { it.isNotBlank() }
     val depth = flag.bitsPerSample?.let { "$it-bit" }

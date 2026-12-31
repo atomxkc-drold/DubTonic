@@ -98,6 +98,7 @@ internal fun EraDial(
     muted: Color,
     animate: Boolean,
     motion: TimeMachineMotion,
+    showAlbums: Boolean = true,
     eraArt: Map<String, List<EraArtSource>>,
     focus: DialFocus?,
     lens: TimeMachineLens,
@@ -131,7 +132,7 @@ internal fun EraDial(
         eraArtTiles(buckets, eraArt, Random(seed))
     }
     // A fresh set of covers each time the section opens, so the dial never looks identical.
-    val featured = if (motion == TimeMachineMotion.ORBIT) {
+    val featured = if (motion == TimeMachineMotion.ORBIT && showAlbums) {
         val auto = rememberEraArtFeature(
             tiles = tiles,
             animate = animate,
@@ -183,6 +184,8 @@ internal fun EraDial(
             )
             EraArtLayer(
                 mode = motion,
+                visible = showAlbums,
+                animate = animate,
                 tiles = tiles,
                 spin = spin,
                 featured = featured,

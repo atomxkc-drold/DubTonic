@@ -16,6 +16,7 @@ import com.dubtonic.app.feature.detail.artworkUri
 import com.dubtonic.app.feature.detail.toMediaItem
 import com.dubtonic.app.feature.home.VibeStack
 import com.dubtonic.app.feature.home.buildVibeStacks
+import com.dubtonic.app.feature.home.radioMixModeFromId
 import com.dubtonic.app.feature.player.PlaybackConnection
 import com.dubtonic.app.feature.player.PlaybackUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -51,14 +52,21 @@ class MixViewModel @Inject constructor(
 
     val state: StateFlow<MixUiState> = combine(
         repository.observeTracks(),
+        repository.observePlayCounts(),
         mixId,
         seed,
-    ) { library, id, dealSeed ->
+    ) { library, plays, id, dealSeed ->
+        val mode = radioMixModeFromId(id)
         val stack = if (id.isBlank()) {
             null
         } else {
-            buildVibeStacks(library, limit = Int.MAX_VALUE, seed = dealSeed)
-                .firstOrNull { it.id == id }
+            buildVibeStacks(
+                tracks = library,
+                mode = mode,
+                limit = Int.MAX_VALUE,
+                seed = dealSeed,
+                localPlays = plays,
+            ).firstOrNull { it.id == id }
         }
         val byId = library.associateBy { it.id }
         MixUiState(

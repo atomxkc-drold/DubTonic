@@ -45,10 +45,55 @@ class AlbumPaletteRepository @Inject constructor(
     private val settings: com.dubtonic.app.domain.repository.SettingsRepository,
 ) {
     private val cache = LruCache<String, AlbumColors>(256)
+    private val accentCache = LruCache<String, Int>(32)
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<AlbumColors>>()
 
     fun clearCache() {
         cache.evictAll()
+        accentCache.evictAll()
+    }
+
+    /**
+     * The characteristic colour of an image, ignoring theme presets and tint intensity.
+     * Used by the library title pill so it matches the custom library picture rather than
+     * borrowing the album palette or the brand yellow.
+     */
+    suspend fun accentColorFor(model: Any?): Color? = withContext(Dispatchers.Default) {
+        if (model == null) return@withContext null
+        val key = when (model) {
+            is java.io.File -> "${model.absolutePath}|${model.lastModified()}|${model.length()}"
+            else -> model.toString()
+        }
+        accentCache.get(key)?.let { return@withContext Color(it) }
+
+        val result = runCatching {
+            images.loader.execute(
+                ImageRequest.Builder(context)
+                    .data(model)
+                    .size(64)
+                    .allowHardware(false)
+                    .build()
+            )
+        }.getOrNull()
+        val bitmap = (result as? SuccessResult)
+            ?.image
+            ?.let { image -> runCatching { image.toBitmap(64, 64) }.getOrNull() }
+            ?: return@withContext null
+        val palette = runCatching {
+            Palette.from(bitmap)
+                .maximumColorCount(24)
+                .clearFilters()
+                .generate()
+        }.getOrNull() ?: return@withContext null
+        val swatch = palette.vibrantSwatch
+            ?: palette.lightVibrantSwatch
+            ?: palette.darkVibrantSwatch
+            ?: palette.dominantSwatch
+            ?: palette.mutedSwatch
+            ?: return@withContext null
+        val rgb = swatch.rgb
+        accentCache.put(key, rgb)
+        Color(rgb)
     }
 
     suspend fun colorsFor(

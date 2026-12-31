@@ -108,6 +108,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import com.dubtonic.app.R
 import com.dubtonic.app.ui.theme.FavoriteGold
 import com.dubtonic.app.ui.theme.PillShape
+import com.dubtonic.app.ui.theme.inkOn
 import com.dubtonic.app.ui.icons.PlayerIcons
 import java.io.File
 import kotlinx.coroutines.delay
@@ -1261,19 +1262,26 @@ fun ServerBadge(
     }
 }
 
-/** Yellow pill with black text, used for the Subsonic user name. */
+/**
+ * Pill used for the library / Subsonic name. It is brand yellow by default and takes
+ * the custom library image's colour when one has been sampled for [LibraryIdentity].
+ */
 @Composable
 fun UsernamePill(
     name: String,
     modifier: Modifier = Modifier,
     maxWidth: Dp = 108.dp,
     large: Boolean = false,
+    tint: Color? = null,
 ) {
+    val sampled = tint ?: LocalLibraryIdentity.current.tint
+    val background = sampled ?: BrandYellow
+    val ink = if (sampled != null) inkOn(sampled) else PillInk
     Box(
         modifier = modifier
             .widthIn(max = maxWidth)
             .clip(PillShape)
-            .background(BrandYellow)
+            .background(background)
             .padding(
                 horizontal = if (large) 12.dp else 8.dp,
                 vertical = if (large) 6.dp else 3.dp,
@@ -1282,7 +1290,7 @@ fun UsernamePill(
     ) {
         Text(
             text = name.uppercase(),
-            color = PillInk,
+            color = ink,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontSize = if (large) 13.sp else 11.sp,
             ),

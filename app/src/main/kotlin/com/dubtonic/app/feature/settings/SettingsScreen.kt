@@ -2115,7 +2115,7 @@ private fun LibraryIdentitySettings(
             scope.launch {
                 val path = withContext(Dispatchers.IO) {
                     runCatching {
-                        val out = File(context.filesDir, "library-image.img")
+                        val out = File(context.filesDir, "library-image-${System.currentTimeMillis()}.img")
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             out.outputStream().use { input.copyTo(it) }
                         }

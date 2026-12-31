@@ -94,6 +94,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -127,7 +129,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Ring lens selector: quality, song year, genre or plays. */
+/** Ring lens selector: quality, song year, genre or plays, plus the album-ring toggle. */
 @Composable
 internal fun TimeMachineLensPicker(
     selected: TimeMachineLens,
@@ -135,9 +137,23 @@ internal fun TimeMachineLensPicker(
     accent: Color,
     ink: Color,
     muted: Color,
+    albumsVisible: Boolean = true,
+    onToggleAlbums: () -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth()) {
-        KickerText("LENS", muted)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KickerText("LENS", muted)
+            Spacer(Modifier.weight(1f))
+            DialAlbumsPill(
+                visible = albumsVisible,
+                accent = accent,
+                ink = ink,
+                onClick = onToggleAlbums,
+            )
+        }
         Spacer(Modifier.height(7.dp))
         LazyRowForLenses(
             selected = selected,
@@ -151,6 +167,54 @@ internal fun TimeMachineLensPicker(
             color = muted,
             style = MaterialTheme.typography.labelSmall,
             fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+/** Right-side capsule that shows or hides the ring of album covers around the dial. */
+@Composable
+private fun DialAlbumsPill(
+    visible: Boolean,
+    accent: Color,
+    ink: Color,
+    onClick: () -> Unit,
+) {
+    val fill = (if (visible) accent else ink.copy(alpha = 0.08f))
+        .pillOpacity(LocalPillTransparency.current)
+    val textColor = if (visible) LocalChrome.current.accentInk else ink.copy(alpha = 0.72f)
+    Row(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = if (visible) {
+                    "Hide albums around the Music Dial"
+                } else {
+                    "Show albums around the Music Dial"
+                }
+            }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(
+                    if (visible) textColor else textColor.copy(alpha = 0.45f),
+                ),
+        )
+        Text(
+            text = "ALBUMS",
+            color = textColor,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.7.sp,
+            maxLines = 1,
         )
     }
 }
@@ -361,6 +425,7 @@ internal fun CollectionCard(
                         name = identity.title.ifBlank { "LOCAL" },
                         maxWidth = 150.dp,
                         large = true,
+                        tint = identity.tint,
                     )
                 }
                 Spacer(Modifier.height(10.dp))

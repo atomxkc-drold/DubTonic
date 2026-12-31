@@ -1,6 +1,7 @@
 package com.dubtonic.app.feature.home
 
 import com.dubtonic.app.core.model.Track
+import com.dubtonic.app.domain.settings.RadioMixMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -76,5 +77,45 @@ class VibeStacksTest {
         val stacks = buildVibeStacks(library, limit = Int.MAX_VALUE, seed = 42L)
         val firstTrackId = stacks.first().trackIds.first()
         assertTrue(library.any { it.id == firstTrackId })
+    }
+
+    @Test
+    fun modeIsCarriedInTheIdAndRebuilt() {
+        val tracks = listOf(
+            track("q1", 2020, "rock").copy(format = "flac", bitrateKbps = 1000),
+            track("q2", 2021, "rock").copy(format = "flac", bitrateKbps = 1000),
+            track("q3", 2022, "rock").copy(format = "mp3", bitrateKbps = 320),
+        )
+        val stacks = buildVibeStacks(tracks, mode = RadioMixMode.QUALITY, seed = 7L)
+        assertEquals(2, stacks.size)
+        assertEquals(RadioMixMode.QUALITY, radioMixModeFromId(stacks.first().id))
+        assertEquals(
+            stacks.map { it.trackIds.toSet() }.toSet(),
+            buildVibeStacks(tracks, mode = RadioMixMode.QUALITY, seed = 7L)
+                .map { it.trackIds.toSet() }.toSet(),
+        )
+    }
+
+    @Test
+    fun formatAndPlayedModesGroupByTheirOwnField() {
+        val tracks = listOf(
+            track("f1", 2010, "jazz").copy(format = "flac"),
+            track("f2", 2011, "jazz").copy(format = "FLAC"),
+            track("f3", 2012, "jazz").copy(format = "mp3"),
+            track("f4", 2013, "jazz").copy(format = "mp3"),
+        )
+        val byFormat = buildVibeStacks(tracks, mode = RadioMixMode.FORMAT, seed = 1L)
+        assertEquals(setOf("FLAC", "MP3"), byFormat.map { it.title }.toSet())
+
+        val byPlays = buildVibeStacks(
+            tracks,
+            mode = RadioMixMode.MOST_PLAYED,
+            seed = 1L,
+            localPlays = mapOf("f1" to 8, "f2" to 2, "f3" to 1, "f4" to 0),
+        )
+        assertEquals(
+            setOf("Heavy rotation", "In rotation", "Tried once", "Never played"),
+            byPlays.map { it.title }.toSet(),
+        )
     }
 }

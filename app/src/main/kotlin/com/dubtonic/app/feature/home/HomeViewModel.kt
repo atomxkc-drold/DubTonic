@@ -17,6 +17,7 @@ import com.dubtonic.app.data.remote.SubsonicCredentialsStore
 import com.dubtonic.app.data.remote.SubsonicSession
 import com.dubtonic.app.data.remote.SubsonicUrls
 import com.dubtonic.app.domain.settings.HomeShelfMode
+import com.dubtonic.app.domain.settings.RadioMixMode
 import com.dubtonic.app.domain.settings.StorageGraphStyle
 import com.dubtonic.app.domain.settings.TimeMachineLens
 import com.dubtonic.app.domain.settings.UiSettings
@@ -569,6 +570,20 @@ class HomeViewModel @Inject constructor(
     fun setTimeMachineLens(lens: TimeMachineLens) {
         viewModelScope.launch {
             settingsRepository.update { it.copy(ui = it.ui.copy(timeMachineLens = lens)) }
+        }
+    }
+
+    /** The ALBUMS pill above the dial: toggles the cover ring around the ring. */
+    fun setDialAlbumsVisible(visible: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(ui = it.ui.copy(dialAlbumsVisible = visible)) }
+        }
+    }
+
+    /** Radio from your shelf mix grouping; stays selected until the user changes it again. */
+    fun setRadioMixMode(mode: RadioMixMode) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(ui = it.ui.copy(radioMixMode = mode)) }
         }
     }
 

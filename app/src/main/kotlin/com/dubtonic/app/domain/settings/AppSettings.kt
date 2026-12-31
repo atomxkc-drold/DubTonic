@@ -255,6 +255,28 @@ enum class TimeMachineLens {
     USER_PLAYS,
 }
 
+/** The slice "Radio from your shelf" deals its mixes by. Persisted until the user changes it. */
+@Serializable
+enum class RadioMixMode {
+    /** Decades crossed with the first genre, the original mix deck. */
+    DECADE_GENRE,
+
+    /** Hi-Res, Lossless and Lossy shelves. */
+    QUALITY,
+
+    /** Heavy rotation down to never played. */
+    MOST_PLAYED,
+
+    /** Decades only, including an undated pile. */
+    DATE,
+
+    /** Genre only. */
+    GENRE,
+
+    /** Container / format shelves such as FLAC, MP3 or AAC. */
+    FORMAT,
+}
+
 @Serializable
 enum class UndatedTrackMode {
     HIDDEN,
@@ -367,6 +389,10 @@ data class UiSettings(
     val motionBlurIntensity: Int = 40,
     /** How the Music Dial section dresses the era dial with album art. */
     val timeMachineMotion: TimeMachineMotion = TimeMachineMotion.ORBIT,
+    /** The ALBUMS pill above the Music Dial: shows the cover ring around the dial. */
+    val dialAlbumsVisible: Boolean = true,
+    /** Which grouping the Radio from your shelf mixes use; stays until changed again. */
+    val radioMixMode: RadioMixMode = RadioMixMode.DECADE_GENRE,
     /** Order of the Home shelf pills. Names are checked in SettingsEngine. */
     val homeShelfOrder: List<String> = HomeShelfOrder.Default,
     /** Display mode per shelf id: GRID, CARDS or COMPACT. */
